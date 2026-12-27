@@ -77,18 +77,19 @@ const splitNumber = (value, digits, size, decimals) => {
 
 const group = (int, separator) => (separator ? int.replace(/\B(?=(\d{3})+(?!\d))/g, separator) : int);
 
-const buildRoll = (a, b, spin, { compact, decimals, places, separator }) => {
+const buildRoll = (a, b, spin, { compact, decimals, places, separator, pad }) => {
   const { size, label, digits } = scaleFor(b, compact, decimals, places);
   const pa = splitNumber(a, digits, size, decimals);
   const pb = splitNumber(b, digits, size, decimals);
-  const length = Math.max(pa.int.length, pb.int.length);
+  const length = Math.max(pa.int.length, pb.int.length, pad);
   const slots = [];
   const columns = [];
   if (pa.negative || pb.negative) slots.push({ char: '-', enter: !pa.negative, leave: !pb.negative });
   const digitAt = (parts, place) => {
     if (place < 0) return Number(parts.frac[-place - 1]);
     const index = parts.int.length - 1 - place;
-    return index >= 0 ? Number(parts.int[index]) : null;
+    if (index >= 0) return Number(parts.int[index]);
+    return pad ? 0 : null;
   };
   for (let place = length - 1; place >= -digits; place--) {
     if (place === -1) slots.push({ char: '.' });
@@ -172,8 +173,8 @@ export default function CountUp({
     if (mode !== 'roll') return null;
     const a = play ? play.from : startValue;
     const b = play ? play.to : endValue;
-    return buildRoll(a, b, !!play?.spin, { compact, decimals, places, separator });
-  }, [mode, play, startValue, endValue, compact, decimals, places, separator]);
+    return buildRoll(a, b, !!play?.spin, { compact, decimals, places, separator, pad });
+  }, [mode, play, startValue, endValue, compact, decimals, places, separator, pad]);
 
   const [initialText] = useState(() => formatValue(startValue));
   const latestRef = useRef(null);

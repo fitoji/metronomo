@@ -277,7 +277,7 @@ test('practice timer buttons switch between start, pause, continue and reset', a
   const start = screen.getByRole('button', { name: 'Iniciar tiempo de práctica' });
   await user.click(start);
   const pause = await screen.findByRole('button', { name: 'Pausar' });
-  expect(screen.getByTestId('practice-timer').textContent).toBe('25:00');
+  expect(screen.getByRole('timer', { name: 'Tiempo restante: 25:00' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Reiniciar temporizador' }).hasAttribute('data-agent-confirm')).toBe(true);
 
   await user.click(pause);
@@ -287,5 +287,5 @@ test('practice timer buttons switch between start, pause, continue and reset', a
 
   await user.click(screen.getByRole('button', { name: 'Reiniciar temporizador' }));
   await screen.findByRole('button', { name: 'Iniciar tiempo de práctica' });
-  expect(screen.getByTestId('practice-timer').textContent).toBe('25:00');
+  expect(screen.getByRole('timer', { name: 'Tiempo restante: 25:00' })).toBeTruthy();
 });

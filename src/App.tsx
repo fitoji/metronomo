@@ -249,13 +249,16 @@ function App() {
           <div className="text-center mb-6">
             <span
               data-testid="practice-timer"
+              role="timer"
+              aria-label={`Tiempo restante: ${String(practice.minutes).padStart(2, '0')}:${String(practice.seconds).padStart(2, '0')}`}
               className="text-5xl font-bold tabular-nums tracking-tighter text-emerald-400"
             >
               <CountUp
                 to={practice.minutes}
                 from={POMODORO_MINUTES}
                 pad={2}
-                duration={0.35}
+                mode="roll"
+                duration={0.5}
                 easing="easeOut"
                 trigger="load"
               />
@@ -264,7 +267,8 @@ function App() {
                 to={practice.seconds}
                 from={0}
                 pad={2}
-                duration={0.35}
+                mode="roll"
+                duration={0.5}
                 easing="easeOut"
                 trigger="load"
               />
