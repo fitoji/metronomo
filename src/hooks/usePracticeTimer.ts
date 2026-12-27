@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
-const POMODORO_SECONDS = 25 * 60;
+export const POMODORO_MINUTES = 25;
+const POMODORO_SECONDS = POMODORO_MINUTES * 60;
 const POMODORO_MS = POMODORO_SECONDS * 1000;
 const TICK_MS = 250;
 

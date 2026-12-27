@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@ui-sdk/react/button';
 import { Play, Square, Minus, Plus, Music4, Timer, Pause, RotateCcw, Check } from 'lucide-react';
+import CountUp from '@/components/CountUp';
 import ParticleRays from '@/components/ParticleRays';
 import { TempoPresets } from '@/components/TempoPresets';
 import { TempoSlider } from '@/components/TempoSlider';
 import { useMetronome, type BeatEvent } from '@/hooks/useMetronome';
-import { usePracticeTimer } from '@/hooks/usePracticeTimer';
+import { POMODORO_MINUTES, usePracticeTimer } from '@/hooks/usePracticeTimer';
 import { supabase } from '@/lib/supabase';
 import { MAX_BPM, MIN_BPM, MÄLZEL_SCALE, PRESETS, nearestScaleIndex } from '@/lib/tempo';
 import { cn } from '@/lib/utils';
@@ -169,7 +170,12 @@ function App() {
 
           <div className="text-center mb-8">
             <div className="flex items-baseline justify-center gap-2">
-              <span className="text-7xl font-bold tabular-nums tracking-tighter text-amber-400">{bpm}</span>
+              <span
+                data-testid="bpm-value"
+                className="text-7xl font-bold tabular-nums tracking-tighter text-amber-400"
+              >
+                <CountUp to={bpm} from={0} duration={0.45} easing="easeOut" trigger="load" />
+              </span>
               <span className="text-xl text-neutral-500 font-medium">BPM</span>
             </div>
           </div>
@@ -241,8 +247,27 @@ function App() {
           </div>
 
           <div className="text-center mb-6">
-            <span className="text-5xl font-bold tabular-nums tracking-tighter text-emerald-400">
-              {String(practice.minutes).padStart(2, '0')}:{String(practice.seconds).padStart(2, '0')}
+            <span
+              data-testid="practice-timer"
+              className="text-5xl font-bold tabular-nums tracking-tighter text-emerald-400"
+            >
+              <CountUp
+                to={practice.minutes}
+                from={POMODORO_MINUTES}
+                pad={2}
+                duration={0.35}
+                easing="easeOut"
+                trigger="load"
+              />
+              <span>:</span>
+              <CountUp
+                to={practice.seconds}
+                from={0}
+                pad={2}
+                duration={0.35}
+                easing="easeOut"
+                trigger="load"
+              />
             </span>
           </div>
 
