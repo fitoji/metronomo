@@ -1,0 +1,115 @@
+import { describe, expect, test } from 'vitest';
+import {
+  clampPoint,
+  clearStoredLayout,
+  computeDefaultLayout,
+  parseStoredLayout,
+  readStoredLayout,
+  serializeLayout,
+  writeStoredLayout,
+} from '@/lib/layout';
+
+describe('clampPoint', () => {
+  const container = { width: 1200, height: 800 };
+  const card = { width: 400, height: 300 };
+
+  test('keeps coordinates inside container bounds', () => {
+    expect(clampPoint({ x: 100, y: 200 }, card, container)).toEqual({ x: 100, y: 200 });
+  });
+
+  test('clamps negative coordinates to zero', () => {
+    expect(clampPoint({ x: -50, y: -20 }, card, container)).toEqual({ x: 0, y: 0 });
+  });
+
+  test('clamps coordinates exceeding container dimensions', () => {
+    expect(clampPoint({ x: 1000, y: 700 }, card, container)).toEqual({ x: 800, y: 500 });
+  });
+
+  test('anchors to zero when card is larger than container', () => {
+    expect(
+      clampPoint({ x: 50, y: 50 }, { width: 500, height: 900 }, { width: 400, height: 600 })
+    ).toEqual({ x: 0, y: 0 });
+  });
+
+  test('handles non-finite coordinates safely', () => {
+    expect(clampPoint({ x: Number.NaN, y: Number.POSITIVE_INFINITY }, card, container)).toEqual({
+      x: 0,
+      y: 0,
+    });
+  });
+});
+
+describe('computeDefaultLayout', () => {
+  test('places cards side by side and centered on wide viewports', () => {
+    const layout = computeDefaultLayout(
+      { width: 1200, height: 800 },
+      {
+        metronome: { width: 400, height: 500 },
+        pomodoro: { width: 400, height: 300 },
+      },
+      24
+    );
+
+    expect(layout.metronome).toEqual({ x: 188, y: 150 });
+    expect(layout.pomodoro).toEqual({ x: 612, y: 250 });
+  });
+
+  test('falls back to stacked centered layout when two columns do not fit', () => {
+    const layout = computeDefaultLayout(
+      { width: 700, height: 900 },
+      {
+        metronome: { width: 400, height: 400 },
+        pomodoro: { width: 400, height: 300 },
+      },
+      24
+    );
+
+    expect(layout.metronome).toEqual({ x: 150, y: 24 });
+    expect(layout.pomodoro).toEqual({ x: 150, y: 448 });
+  });
+});
+
+describe('layout serialization and storage', () => {
+  test('round-trips valid layout', () => {
+    const cards = {
+      metronome: { x: 40, y: 80 },
+      pomodoro: { x: 520, y: 120 },
+    };
+    const serialized = serializeLayout(cards);
+    expect(parseStoredLayout(serialized)).toEqual(cards);
+  });
+
+  test('returns null on corrupted JSON, unknown version, or invalid points', () => {
+    expect(parseStoredLayout(null)).toBeNull();
+    expect(parseStoredLayout('{not-json')).toBeNull();
+    expect(parseStoredLayout(JSON.stringify({ v: 2, cards: {} }))).toBeNull();
+    expect(
+      parseStoredLayout(
+        JSON.stringify({ v: 1, cards: { metronome: { x: '10', y: 20 }, pomodoro: { x: 0, y: 0 } } })
+      )
+    ).toBeNull();
+  });
+
+  test('degrades gracefully when storage throws', () => {
+    const throwingStorage = {
+      getItem() {
+        throw new Error('blocked');
+      },
+      setItem() {
+        throw new Error('quota');
+      },
+      removeItem() {
+        throw new Error('blocked');
+      },
+    };
+
+    expect(readStoredLayout(throwingStorage)).toBeNull();
+    expect(() =>
+      writeStoredLayout(
+        { metronome: { x: 0, y: 0 }, pomodoro: { x: 10, y: 10 } },
+        throwingStorage
+      )
+    ).not.toThrow();
+    expect(() => clearStoredLayout(throwingStorage)).not.toThrow();
+  });
+});

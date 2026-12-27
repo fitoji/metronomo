@@ -1,12 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  TouchSensor,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from '@dnd-kit/core';
+import { restrictToParentElement } from '@dnd-kit/modifiers';
 import { Button } from '@ui-sdk/react/button';
 import { Play, Square, Minus, Plus, Timer, Pause, RotateCcw, Check } from 'lucide-react';
 import CountUp from '@/components/CountUp';
+import { DraggableCard, freePositionCoordinates } from '@/components/DraggableCard';
 import ParticleRays from '@/components/ParticleRays';
 import { TempoPresets } from '@/components/TempoPresets';
 import CometDial from '@/components/CometDial';
+import { useCardLayout } from '@/hooks/useCardLayout';
 import { useMetronome, type BeatEvent } from '@/hooks/useMetronome';
 import { POMODORO_MINUTES, usePracticeTimer } from '@/hooks/usePracticeTimer';
+import type { CardId } from '@/lib/layout';
 import { supabase } from '@/lib/supabase';
 import { MAX_BPM, MIN_BPM, MÄLZEL_SCALE, PRESETS, nearestScaleIndex } from '@/lib/tempo';
 import { cn } from '@/lib/utils';
@@ -117,13 +130,35 @@ function App() {
     }
   };
 
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const layout = useCardLayout(containerRef);
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: freePositionCoordinates })
+  );
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    const id = event.active.id as CardId;
+    if (id !== 'metronome' && id !== 'pomodoro') return;
+    layout.moveBy(id, event.delta);
+  };
+
   const canDecrement = bpm > MIN_BPM;
   const canIncrement = bpm < MAX_BPM;
   const scaleIndex = MÄLZEL_SCALE.indexOf(bpm);
   const activePresetLabel = PRESETS.find((preset) => preset.bpm === bpm)?.label ?? null;
 
   return (
-    <div className="relative min-h-screen overflow-hidden bg-neutral-950 text-neutral-100 flex flex-col items-center justify-center p-6 selection:bg-amber-400/30">
+    <div
+      ref={containerRef}
+      className={cn(
+        'relative min-h-dvh w-full overflow-x-hidden overscroll-contain bg-neutral-950 text-neutral-100 p-6 selection:bg-amber-400/30',
+        layout.isDesktop
+          ? 'sm:h-dvh sm:overflow-hidden'
+          : 'flex flex-col items-center justify-center gap-6'
+      )}
+    >
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
         <ParticleRays
           color="#fbbf24"
@@ -140,10 +175,23 @@ function App() {
           rayCount={10}
         />
       </div>
-      <div className="relative z-10 w-full max-w-md">
-        <h1 className="sr-only">Metrónomo</h1>
+      <h1 className="sr-only">Metrónomo</h1>
 
-        <div className="rounded-3xl border border-white/10 bg-neutral-900/55 p-8 shadow-2xl shadow-black/40 backdrop-blur-xl">
+      <DndContext
+        sensors={sensors}
+        modifiers={[restrictToParentElement]}
+        onDragEnd={handleDragEnd}
+      >
+        <DraggableCard
+          id="metronome"
+          label="metrónomo"
+          position={layout.positions.metronome}
+          isDesktop={layout.isDesktop}
+          isReady={layout.isReady}
+          registerRef={layout.setCardElement('metronome')}
+          onResetCard={() => layout.resetCard('metronome')}
+        >
+          <div className="rounded-3xl border border-white/10 bg-neutral-900/55 p-8 shadow-2xl shadow-black/40 backdrop-blur-xl">
           <div className="flex items-center justify-center gap-6 mb-8">
             {[0, 1, 2, 3].map((i) => (
               <div
@@ -230,9 +278,24 @@ function App() {
               </>
             )}
           </Button>
-        </div>
+          </div>
+          <TempoPresets
+            activeLabel={activePresetLabel}
+            onSelect={(preset) => changeBpm(preset.bpm)}
+            disabled={isPlaying}
+          />
+        </DraggableCard>
 
-        <div className="rounded-3xl border border-white/10 bg-neutral-900/55 p-8 mt-6 shadow-2xl shadow-black/40 backdrop-blur-xl">
+        <DraggableCard
+          id="pomodoro"
+          label="pomodoro"
+          position={layout.positions.pomodoro}
+          isDesktop={layout.isDesktop}
+          isReady={layout.isReady}
+          registerRef={layout.setCardElement('pomodoro')}
+          onResetCard={() => layout.resetCard('pomodoro')}
+        >
+          <div className="rounded-3xl border border-white/10 bg-neutral-900/55 p-8 shadow-2xl shadow-black/40 backdrop-blur-xl">
           <div className="flex items-center justify-between mb-6">
             <div className="flex items-center gap-3">
               <div className="w-9 h-9 rounded-full bg-emerald-400/10 border border-emerald-400/20 flex items-center justify-center">
@@ -315,13 +378,19 @@ function App() {
             </p>
           )}
         </div>
+        </DraggableCard>
+      </DndContext>
 
-        <TempoPresets
-          activeLabel={activePresetLabel}
-          onSelect={(preset) => changeBpm(preset.bpm)}
-          disabled={isPlaying}
-        />
-      </div>
+      {layout.isDesktop && (
+        <Button
+          onClick={layout.reset}
+          aria-label="Reordenar tarjetas"
+          className="fixed bottom-4 right-4 z-20 inline-flex items-center gap-2 rounded-full border border-white/10 bg-neutral-900/75 px-3.5 py-2 text-xs font-medium text-neutral-300 shadow-lg backdrop-blur-md transition-colors hover:bg-neutral-800 hover:text-neutral-100"
+        >
+          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+          Reordenar
+        </Button>
+      )}
     </div>
   );
 }

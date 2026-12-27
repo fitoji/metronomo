@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createAgent } from '@ui-sdk/react/agent';
 import { beforeEach, expect, test, vi } from 'vitest';
@@ -88,6 +88,8 @@ beforeEach(() => {
   approveReset = false;
   workerMock.instances.length = 0;
   globalThis.AudioContext = FakeAudioContext as unknown as typeof AudioContext;
+  window.localStorage.clear();
+  Object.defineProperty(window, 'innerWidth', { writable: true, configurable: true, value: 1024 });
 });
 
 test('an agent can find and use every control', async () => {
@@ -275,4 +277,79 @@ test('practice timer buttons switch between start, pause, continue and reset', a
   await user.click(screen.getByRole('button', { name: 'Reiniciar temporizador' }));
   await screen.findByRole('button', { name: 'Iniciar tiempo de práctica' });
   expect(screen.getByRole('timer', { name: 'Tiempo restante: 25:00' })).toBeTruthy();
+});
+
+test('draggable cards move with keyboard, reset with Home/Reordenar, and hide handles on mobile', async () => {
+  const user = userEvent.setup();
+  render(<App />);
+
+  const metronomeHandle = screen.getByRole('button', { name: 'Mover metrónomo' });
+  const pomodoroHandle = screen.getByRole('button', { name: 'Mover pomodoro' });
+  expect(metronomeHandle).toBeTruthy();
+  expect(pomodoroHandle).toBeTruthy();
+
+  const metronomeCard = screen.getByTestId('draggable-card-metronome');
+  const containerEl = metronomeCard.parentElement as HTMLElement;
+  vi.spyOn(containerEl, 'getBoundingClientRect').mockReturnValue({
+    width: 1024,
+    height: 768,
+    top: 0,
+    left: 0,
+    right: 1024,
+    bottom: 768,
+    x: 0,
+    y: 0,
+    toJSON: () => {},
+  });
+  vi.spyOn(metronomeCard, 'getBoundingClientRect').mockReturnValue({
+    width: 400,
+    height: 500,
+    top: 134,
+    left: 100,
+    right: 500,
+    bottom: 634,
+    x: 100,
+    y: 134,
+    toJSON: () => {},
+  });
+  const initialLeft = metronomeCard.style.left;
+
+  metronomeHandle.focus();
+  await user.keyboard(' ');
+  await user.keyboard('{Shift>}{ArrowRight}{/Shift}');
+  await user.keyboard(' ');
+
+  await waitFor(() => {
+    expect(metronomeCard.style.left).not.toBe(initialLeft);
+  });
+
+  await user.keyboard(' ');
+  await user.keyboard('{Shift>}{ArrowLeft}{/Shift}');
+  await user.keyboard(' ');
+
+  await waitFor(() => {
+    expect(metronomeCard.style.left).toBe(initialLeft);
+  });
+
+  await waitFor(() => {
+    const stored = window.localStorage.getItem('metronomo:card-layout:v1');
+    expect(stored).toBeTruthy();
+  });
+
+  fireEvent.keyDown(metronomeHandle, { code: 'Home', key: 'Home' });
+  await waitFor(() => {
+    expect(metronomeCard.style.left).toBe('300px');
+    expect(metronomeCard.style.top).toBe('134px');
+  });
+
+  await user.click(screen.getByRole('button', { name: 'Reordenar tarjetas' }));
+  expect(window.localStorage.getItem('metronomo:card-layout:v1')).toBeNull();
+
+  Object.defineProperty(window, 'innerWidth', { writable: true, configurable: true, value: 390 });
+  fireEvent(window, new Event('resize'));
+
+  await waitFor(() => {
+    expect(screen.queryByRole('button', { name: 'Mover metrónomo' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reordenar tarjetas' })).toBeNull();
+  });
 });
