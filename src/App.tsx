@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@ui-sdk/react/button';
 import { Play, Square, Minus, Plus, Music4, Timer, Pause, RotateCcw, Check } from 'lucide-react';
+import ParticleRays from '@/components/ParticleRays';
 import { TempoPresets } from '@/components/TempoPresets';
 import { TempoSlider } from '@/components/TempoSlider';
 import { useMetronome, type BeatEvent } from '@/hooks/useMetronome';
@@ -119,9 +120,23 @@ function App() {
   const activePresetLabel = PRESETS.find((preset) => preset.bpm === bpm)?.label ?? null;
 
   return (
-    <div className="min-h-screen bg-neutral-950 text-neutral-100 flex flex-col items-center justify-center p-6 selection:bg-amber-400/30">
-      <div className="w-full max-w-md">
-        <header className="flex items-center gap-3 mb-8">
+    <div className="relative min-h-screen overflow-hidden bg-neutral-950 text-neutral-100 flex flex-col items-center justify-center p-6 selection:bg-amber-400/30">
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
+        <ParticleRays
+          color="#fbbf24"
+          particleColor="#fde68a"
+          angle={0}
+          spread={1}
+          particleCount={16500}
+          sparkle={1}
+          rippleStrength={1}
+          intro
+          length={1.05}
+          rayCount={10}
+        />
+      </div>
+      <div className="relative z-10 w-full max-w-md">
+        <header className="flex w-fit max-w-full items-center gap-3 mb-8 rounded-2xl border border-white/5 bg-neutral-950/70 px-4 py-3 backdrop-blur-md">
           <div className="w-10 h-10 rounded-full bg-amber-400/10 border border-amber-400/20 flex items-center justify-center">
             <Music4 className="w-5 h-5 text-amber-400" />
           </div>
