@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@ui-sdk/react/button';
-import { Play, Square, Minus, Plus, Music4, Timer, Pause, RotateCcw, Check } from 'lucide-react';
+import { Play, Square, Minus, Plus, Timer, Pause, RotateCcw, Check } from 'lucide-react';
 import CountUp from '@/components/CountUp';
 import ParticleRays from '@/components/ParticleRays';
 import { TempoPresets } from '@/components/TempoPresets';
-import { TempoSlider } from '@/components/TempoSlider';
+import CometDial from '@/components/CometDial';
 import { useMetronome, type BeatEvent } from '@/hooks/useMetronome';
 import { POMODORO_MINUTES, usePracticeTimer } from '@/hooks/usePracticeTimer';
 import { supabase } from '@/lib/supabase';
@@ -141,15 +141,7 @@ function App() {
         />
       </div>
       <div className="relative z-10 w-full max-w-md">
-        <header className="flex w-fit max-w-full items-center gap-3 mb-8 rounded-2xl border border-white/5 bg-neutral-950/70 px-4 py-3 backdrop-blur-md">
-          <div className="w-10 h-10 rounded-full bg-amber-400/10 border border-amber-400/20 flex items-center justify-center">
-            <Music4 className="w-5 h-5 text-amber-400" />
-          </div>
-          <div>
-            <h1 className="text-xl font-semibold tracking-tight">Metrónomo</h1>
-            <p className="text-sm text-neutral-500">Pulso estable con reloj en segundo plano</p>
-          </div>
-        </header>
+        <h1 className="sr-only">Metrónomo</h1>
 
         <div className="rounded-3xl border border-white/10 bg-neutral-900/55 p-8 shadow-2xl shadow-black/40 backdrop-blur-xl">
           <div className="flex items-center justify-center gap-6 mb-8">
@@ -189,10 +181,22 @@ function App() {
             >
               <Minus className="w-5 h-5" />
             </Button>
-            <TempoSlider
-              index={scaleIndex === -1 ? nearestScaleIndex(bpm) : scaleIndex}
-              onIndexChange={(index) => changeBpm(MÄLZEL_SCALE[index])}
+            <CometDial
+              value={bpm}
+              min={MIN_BPM}
+              max={MAX_BPM}
+              step={1}
+              unit=" BPM"
+              label="Tempo en BPM"
+              accent="#dbff00"
+              ink="#eab308"
+              size={220}
+              thickness={8}
               disabled={isPlaying}
+              onChange={(v) => {
+                const index = nearestScaleIndex(v);
+                if (index !== scaleIndex) changeBpm(MÄLZEL_SCALE[index]);
+              }}
             />
             <Button
               onClick={() => stepScale(1)}

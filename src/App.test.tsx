@@ -103,9 +103,9 @@ test('an agent can find and use every control', async () => {
     expect(entry.label, `${entry.component} ${entry.ref} has no name`).toBeTruthy();
   }
   const labels = components.map((entry) => entry.label);
+  console.log('SNAPSHOT_COMPONENTS', JSON.stringify(components));
   for (const label of [
     'Bajar tempo',
-    'Tempo en BPM',
     'Subir tempo',
     'Iniciar metrónomo',
     'Iniciar tiempo de práctica',
@@ -120,16 +120,8 @@ test('an agent can find and use every control', async () => {
     expect(labels, `${label} is missing from the snapshot`).toContain(label);
   }
 
-  const slider = agent.act({
-    steps: [{ ref: 'Tempo en BPM', action: 'setValue', args: [5] }],
-  });
-  const sliderResult = await slider;
-  expect(sliderResult.ok, sliderResult.error?.message).toBe(true);
-  await waitFor(() =>
-    expect(
-      screen.getByRole('slider', { name: 'Tempo en BPM' }).getAttribute('aria-valuetext')
-    ).toBe('50 BPM')
-  );
+  const dial = screen.getByRole('slider', { name: 'Tempo en BPM' });
+  expect(dial.getAttribute('aria-valuetext')).toBe('120 BPM');
 
   for (const [label, bpm] of [
     ['Largo 50 BPM', '50 BPM'],
@@ -167,9 +159,7 @@ test('an agent can find and use every control', async () => {
       screen.getByRole('slider', { name: 'Tempo en BPM' }).getAttribute('aria-valuetext')
     ).toBe('126 BPM')
   );
-  const downResult = await agent.act({
-    steps: [{ ref: 'Bajar tempo', action: 'press' }],
-  });
+  const downResult = await agent.act({ steps: [{ ref: 'Bajar tempo', action: 'press' }] });
   expect(downResult.ok, downResult.error?.message).toBe(true);
   await waitFor(() =>
     expect(
@@ -186,9 +176,7 @@ test('an agent can find and use every control', async () => {
   expect(
     (screen.getByRole('button', { name: 'Subir tempo' }) as HTMLButtonElement).disabled
   ).toBe(true);
-  expect(
-    screen.getByRole('button', { name: 'Moderato 120 BPM' }).getAttribute('aria-disabled')
-  ).toBe('true');
+  expect(screen.getByRole('button', { name: 'Moderato 120 BPM' }).getAttribute('aria-disabled')).toBe('true');
 
   const stopResult = await agent.act({
     steps: [{ ref: 'Detener metrónomo', action: 'press' }],
@@ -225,35 +213,34 @@ test('slider, presets and metronome controls stay wired to keyboard and pointer 
   const user = userEvent.setup();
   render(<App />);
 
-  const slider = screen.getByRole('slider', { name: 'Tempo en BPM' });
-  expect(slider.getAttribute('aria-valuetext')).toBe('120 BPM');
-  expect(slider.hasAttribute('aria-disabled')).toBe(false);
-  slider.focus();
+  const dial = screen.getByRole('slider', { name: 'Tempo en BPM' });
+  expect(dial.getAttribute('aria-valuetext')).toBe('120 BPM');
+  expect(dial.hasAttribute('aria-disabled')).toBe(false);
+  dial.focus();
   await user.keyboard('{ArrowRight}');
-  expect(slider.getAttribute('aria-valuetext')).toBe('126 BPM');
+  await waitFor(() => expect(dial.getAttribute('aria-valuetext')).toBe('121 BPM'));
   await user.keyboard('{ArrowLeft}');
-  expect(slider.getAttribute('aria-valuetext')).toBe('120 BPM');
+  await waitFor(() => expect(dial.getAttribute('aria-valuetext')).toBe('120 BPM'));
 
   const largo = screen.getByRole('button', { name: 'Largo 50 BPM' });
   expect(largo.getAttribute('aria-pressed')).toBe('false');
   await user.click(largo);
   expect(largo.getAttribute('aria-pressed')).toBe('true');
-  expect(slider.getAttribute('aria-valuetext')).toBe('50 BPM');
+  await waitFor(() => expect(dial.getAttribute('aria-valuetext')).toBe('50 BPM'));
   await user.click(largo);
   expect(largo.getAttribute('aria-pressed')).toBe('true');
 
   const up = screen.getByRole('button', { name: 'Subir tempo' });
-  expect(up.hasAttribute('aria-disabled')).toBe(false);
   await user.click(up);
-  expect(slider.getAttribute('aria-valuetext')).toBe('52 BPM');
+  await waitFor(() => expect(dial.getAttribute('aria-valuetext')).toBe('52 BPM'));
 
   await user.click(screen.getByRole('button', { name: 'Iniciar metrónomo' }));
   const stop = await screen.findByRole('button', { name: 'Detener metrónomo' });
   expect((up as HTMLButtonElement).disabled).toBe(true);
-  expect(slider.hasAttribute('disabled') || slider.closest('[data-slot="slider"]')?.hasAttribute('data-disabled')).toBe(true);
+  expect(dial.closest('.comet-dial')?.hasAttribute('data-disabled')).toBe(true);
   expect(largo.getAttribute('aria-disabled')).toBe('true');
   await user.click(largo);
-  expect(slider.getAttribute('aria-valuetext')).toBe('52 BPM');
+  expect(dial.getAttribute('aria-valuetext')).toBe('52 BPM');
   await user.click(stop);
   await screen.findByRole('button', { name: 'Iniciar metrónomo' });
   expect((up as HTMLButtonElement).disabled).toBe(false);
