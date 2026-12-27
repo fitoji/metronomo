@@ -98,7 +98,7 @@ export function DraggableCard({
           onKeyDown={handleKeyDown}
           aria-label={`Mover ${label}`}
           aria-roledescription="tarjeta arrastrable"
-          className="absolute right-3 top-3 z-20 flex h-8 w-8 cursor-grab items-center justify-center rounded-lg text-neutral-500 transition-colors hover:bg-white/5 hover:text-neutral-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 active:cursor-grabbing touch-none"
+          className="absolute right-3 top-3 z-20 flex h-8 w-8 cursor-grab items-center justify-center rounded-lg text-stone-500 transition-colors hover:bg-amber-400/10 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 active:cursor-grabbing touch-none"
         >
           <GripVertical className="h-4 w-4" aria-hidden="true" />
         </div>

@@ -19,7 +19,7 @@ interface StoredLayout {
 
 export const LAYOUT_STORAGE_KEY = 'metronomo:card-layout:v1';
 export const LAYOUT_STORAGE_VERSION = 1;
-export const DESKTOP_BREAKPOINT_PX = 640;
+export const DESKTOP_BREAKPOINT_PX = 960;
 export const CARD_GAP_PX = 24;
 
 function isValidPoint(value: unknown): value is Point {

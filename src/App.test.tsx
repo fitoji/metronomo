@@ -35,13 +35,26 @@ vi.mock('@/worker/metronome.worker?worker', () => ({
   default: workerMock.FakeWorker,
 }));
 
-vi.mock('@/lib/supabase', () => ({
-  supabase: {
-    from: vi.fn(() => ({
-      insert: vi.fn(async () => ({ error: null })),
-    })),
-  },
+vi.mock('@tursodatabase/database-wasm/vite', () => ({
+  connect: vi.fn(),
 }));
+
+vi.mock('@/lib/practiceDb', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/practiceDb')>();
+  return {
+    ...actual,
+    exportPracticeData: vi.fn(async () => ({
+      v: 1,
+      exportedAt: '2026-12-27T19:00:00.000Z',
+      sessions: [],
+    })),
+    getPracticeSummary: vi.fn(async () => ({ totalSeconds: 0, totalPomodoros: 0 })),
+    importPracticeData: vi.fn(async () => 0),
+    listPracticeSessions: vi.fn(async () => []),
+    listPracticeUsers: vi.fn(async () => actual.getStoredPracticeUsers()),
+    savePracticeSession: vi.fn(async () => 1),
+  };
+});
 
 class FakeAudioContext {
   currentTime = 0;
@@ -263,10 +276,22 @@ test('practice timer buttons switch between start, pause, continue and reset', a
   const user = userEvent.setup();
   render(<App />);
 
+  const durationSwitch = screen.getByRole('switch', { name: 'Pomodoro de 50 minutos' });
+  expect(screen.getByRole('progressbar', { name: 'Progreso del pomodoro' }).getAttribute('aria-valuenow')).toBe('0');
+  expect(durationSwitch.getAttribute('aria-checked')).toBe('false');
+  await user.click(durationSwitch);
+  expect(durationSwitch.getAttribute('aria-checked')).toBe('true');
+  expect(screen.getByRole('timer', { name: 'Tiempo restante: 50:00' })).toBeTruthy();
+
+  await user.click(durationSwitch);
+  expect(durationSwitch.getAttribute('aria-checked')).toBe('false');
+  expect(screen.getByRole('timer', { name: 'Tiempo restante: 25:00' })).toBeTruthy();
+
   const start = screen.getByRole('button', { name: 'Iniciar tiempo de práctica' });
   await user.click(start);
   const pause = await screen.findByRole('button', { name: 'Pausar' });
   expect(screen.getByRole('timer', { name: 'Tiempo restante: 25:00' })).toBeTruthy();
+  expect(durationSwitch.getAttribute('aria-disabled') ?? (durationSwitch as HTMLButtonElement).disabled).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Reiniciar temporizador' }).hasAttribute('data-agent-confirm')).toBe(true);
 
   await user.click(pause);
@@ -277,6 +302,37 @@ test('practice timer buttons switch between start, pause, continue and reset', a
   await user.click(screen.getByRole('button', { name: 'Reiniciar temporizador' }));
   await screen.findByRole('button', { name: 'Iniciar tiempo de práctica' });
   expect(screen.getByRole('timer', { name: 'Tiempo restante: 25:00' })).toBeTruthy();
+
+  expect(screen.queryByTestId('practice-stats-card')).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Ver estadísticas' }));
+  expect(screen.getByTestId('practice-stats-card')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Ocultar estadísticas' }));
+  expect(screen.queryByTestId('practice-stats-card')).toBeNull();
+});
+
+test('settings dialog switches active user profile', async () => {
+  const user = userEvent.setup();
+  render(<App />);
+
+  expect(screen.getByTestId('active-user-label').textContent).toBe('Invitado');
+
+  await user.click(screen.getByRole('button', { name: 'Configuración' }));
+  const input = await screen.findByLabelText('Nombre de usuario');
+  await user.clear(input);
+  await user.type(input, 'Fito');
+  await user.click(screen.getByRole('button', { name: 'Guardar' }));
+
+  await waitFor(() =>
+    expect(screen.getByTestId('active-user-label').textContent).toBe('Fito')
+  );
+
+  // Reopen dialog and switch back to Invitado via saved user pill
+  await user.click(screen.getByRole('button', { name: 'Configuración' }));
+  await user.click(await screen.findByRole('button', { name: 'Invitado' }));
+
+  await waitFor(() =>
+    expect(screen.getByTestId('active-user-label').textContent).toBe('Invitado')
+  );
 });
 
 test('draggable cards move with keyboard, reset with Home/Reordenar, and hide handles on mobile', async () => {
