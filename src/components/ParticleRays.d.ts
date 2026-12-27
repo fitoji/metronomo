@@ -16,6 +16,8 @@ export type ParticleRaysProps = {
   hoverRadius?: number;
   rippleStrength?: number;
   rippleSpeed?: number;
+  pulse?: number;
+  pulseStrength?: number;
   intro?: boolean;
   introDuration?: number;
   lightMode?: boolean;

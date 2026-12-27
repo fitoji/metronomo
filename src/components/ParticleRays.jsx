@@ -16,6 +16,7 @@ uniform float time;
 uniform float reveal;
 uniform float rays;
 uniform float intensity;
+uniform float beat;
 uniform vec3 tint;
 uniform bool light;
 uniform vec4 waves[${MAX_WAVES}];
@@ -96,7 +97,7 @@ void main() {
   }
   vec2 p = ((point - source - bend) * rotation) / scale;
   float beam = illumination(p, aperture(p));
-  float energy = beam * opening(p.y) * intensity * (1. + .39 * pulse);
+  float energy = beam * opening(p.y) * intensity * (1. + .39 * pulse + beat);
   float grain = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711056,.00583715)))) - .5;
   float y = max(0., p.y);
   float hot = bell(p.x / (.079 + .08 * y)) * (.147 + .30 * smoothstep(.79, 1.58, energy));
@@ -176,7 +177,7 @@ void main() {
   power *= .22 + .44 * smoothstep(.02, .24, p.y) + .49 * smoothstep(.5,.8,p.y);
   power *= .855 + .82 * shafts - .40 * bell(p.x / (.035 + .07 * p.y)) * bell(p.y * 3.);
   power *= 1. + .43 * bell((p.y - .21) * 6.) * bell((abs(p.x) - .13) * 12.);
-  power *= intensity * (1. + 3.2 * hover * pow(flicker, 3.) + .12 * flash);
+  power *= intensity * (1. + 3.2 * hover * pow(flicker, 3.) + .12 * flash + .6 * beat);
   // Let the moving motes pass through shafts and fall into shadow.
   float motion = smoothstep(.0008, .005, length(velocity));
   if (motion > 0.) {
@@ -287,6 +288,8 @@ export default function ParticleRays({
   hoverRadius = 0.16,
   rippleStrength = 1,
   rippleSpeed = 1,
+  pulse = 0,
+  pulseStrength = 0,
   intro = true,
   introDuration = 1.6,
   lightMode = false,
@@ -312,6 +315,8 @@ export default function ParticleRays({
     hoverRadius,
     rippleStrength,
     rippleSpeed,
+    pulse,
+    pulseStrength,
     intro,
     introDuration,
     lightMode
@@ -348,6 +353,8 @@ export default function ParticleRays({
     let time = 0;
     let clock = 0;
     let reveal = current.current.intro && !motion.matches ? 0 : 1;
+    let lastPulse = current.current.pulse;
+    let beatFlash = 0;
 
     const ripple = (x, y, strength) => {
       if (strength <= 0 || motion.matches) return;
@@ -387,7 +394,14 @@ export default function ParticleRays({
         reveal = 1;
         waveCount = 0;
         pointer.strength = 0;
+        beatFlash = 0;
+        lastPulse = s.pulse;
       } else {
+        if (s.pulse !== lastPulse) {
+          lastPulse = s.pulse;
+          beatFlash = s.pulseStrength > 0 ? Math.min(2, s.pulseStrength) : 0;
+        }
+        beatFlash *= Math.exp(-dt * 8);
         clock += dt;
         time += dt * Math.max(s.speed, 0);
         const follow = 1 - Math.exp(-dt * 22);
@@ -417,6 +431,7 @@ export default function ParticleRays({
         gl.uniform1f(u.reveal, reveal);
         gl.uniform1f(u.rays, Math.max(1, s.rayCount));
         gl.uniform1f(u.intensity, Math.max(0, s.intensity));
+        gl.uniform1f(u.beat, beatFlash);
         gl.uniform3fv(u.tint, s.color);
         gl.uniform1i(u.light, Number(s.lightMode));
         gl.uniform1i(u.waveCount, waveCount);
@@ -442,7 +457,10 @@ export default function ParticleRays({
         );
         gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, Math.min(100000, Math.floor(s.particleCount)));
       }
-      if (!motion.matches && (s.speed > 0 || reveal < 1 || waveCount || hovering || pointer.strength > 0.001)) {
+      if (
+        !motion.matches &&
+        (s.speed > 0 || reveal < 1 || waveCount || hovering || pointer.strength > 0.001 || beatFlash > 0.001)
+      ) {
         raf = requestAnimationFrame(frame);
       }
     };

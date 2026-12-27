@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils';
 
 function App() {
   const [activeBeat, setActiveBeat] = useState(-1);
+  const [beatPulse, setBeatPulse] = useState(0);
   const [saveError, setSaveError] = useState(false);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const playingRef = useRef(false);
@@ -72,6 +73,7 @@ function App() {
     const visualTimer = window.setTimeout(() => {
       visualTimersRef.current.delete(visualTimer);
       setActiveBeat(beat);
+      setBeatPulse((pulse) => pulse + 1);
     }, leadSeconds * 1000);
     visualTimersRef.current.add(visualTimer);
   }, []);
@@ -130,6 +132,8 @@ function App() {
           particleCount={16500}
           sparkle={1}
           rippleStrength={1}
+          pulse={beatPulse}
+          pulseStrength={activeBeat === 0 ? 1.1 : activeBeat > 0 ? 0.7 : 0}
           intro
           length={1.05}
           rayCount={10}
