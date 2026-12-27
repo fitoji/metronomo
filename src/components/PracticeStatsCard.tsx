@@ -132,22 +132,29 @@ export function PracticeStatsCard({
           {stats.recentDays.map((day) => (
             <div
               key={day.dateKey}
-              className="flex items-center justify-between rounded-xl border border-stone-800/60 bg-stone-950/35 px-3 py-2 text-xs"
+              className="rounded-xl border border-stone-800/60 bg-stone-950/35 px-3 py-2 text-xs"
             >
-              <div className="flex items-center gap-2 text-stone-200">
-                <CalendarDays className="w-3.5 h-3.5 text-amber-400/80" aria-hidden="true" />
-                <span className="font-medium">{day.label}</span>
-                <span className="text-stone-500">· {formatStartTime(day.firstStartedAt)}</span>
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2 text-stone-200">
+                  <CalendarDays className="w-3.5 h-3.5 text-amber-400/80" aria-hidden="true" />
+                  <span className="font-medium">{day.label}</span>
+                  <span className="text-stone-500">· {formatStartTime(day.firstStartedAt)}</span>
+                </div>
+                <div className="flex items-center gap-2.5 tabular-nums">
+                  <span className="inline-flex items-center gap-1 text-stone-300">
+                    <Clock className="w-3 h-3 text-stone-500" aria-hidden="true" />
+                    {formatDuration(day.totalSeconds)}
+                  </span>
+                  <span className="rounded-md bg-amber-400/10 px-1.5 py-0.5 font-medium text-amber-300">
+                    {day.pomodoros} pom.
+                  </span>
+                </div>
               </div>
-              <div className="flex items-center gap-2.5 tabular-nums">
-                <span className="inline-flex items-center gap-1 text-stone-300">
-                  <Clock className="w-3 h-3 text-stone-500" aria-hidden="true" />
-                  {formatDuration(day.totalSeconds)}
-                </span>
-                <span className="rounded-md bg-amber-400/10 px-1.5 py-0.5 font-medium text-amber-300">
-                  {day.pomodoros} pom.
-                </span>
-              </div>
+              {day.topics.length > 0 && (
+                <p className="mt-1 truncate pl-5 text-[11px] text-stone-400">
+                  {day.topics.join(' · ')}
+                </p>
+              )}
             </div>
           ))}
         </div>

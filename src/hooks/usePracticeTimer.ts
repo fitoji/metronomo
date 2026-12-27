@@ -35,11 +35,13 @@ export function usePracticeTimer(options: UsePracticeTimerOptions = {}) {
   );
   const [sessionElapsedMs, setSessionElapsedMs] = useState(0);
   const [sessionPomodoros, setSessionPomodoros] = useState(0);
+  const [studyTopic, setStudyTopicState] = useState('');
 
   // Remaining time is tracked as a deadline on the wall clock so background-tab
   // timer throttling and interval drift cannot stretch the pomodoro.
   const durationMinutesRef = useRef<PomodoroDurationMinutes>(POMODORO_MINUTES);
   const remainingRef = useRef(POMODORO_MS);
+  const studyTopicRef = useRef('');
   const deadlineRef = useRef<number | null>(null);
   const runStartedAtRef = useRef<number | null>(null);
   const sessionStartedAtRef = useRef<number | null>(null);
@@ -66,6 +68,7 @@ export function usePracticeTimer(options: UsePracticeTimerOptions = {}) {
         endedAt,
         totalSeconds,
         pomodoros,
+        studyTopic: studyTopicRef.current,
       });
 
       if (typeof savedId === 'number') {
@@ -198,6 +201,11 @@ export function usePracticeTimer(options: UsePracticeTimerOptions = {}) {
     [status]
   );
 
+  const setStudyTopic = useCallback((topic: string) => {
+    studyTopicRef.current = topic;
+    setStudyTopicState(topic);
+  }, []);
+
   const secondsLeft = Math.ceil(remainingMs / 1000);
   const minutes = Math.floor(secondsLeft / 60);
   const seconds = secondsLeft % 60;
@@ -212,10 +220,12 @@ export function usePracticeTimer(options: UsePracticeTimerOptions = {}) {
     minutes,
     seconds,
     progress,
+    studyTopic,
     totalSeconds,
     completedPomodoros,
     hydrateSummary,
     setDurationMinutes,
+    setStudyTopic,
     start,
     pause,
     reset,

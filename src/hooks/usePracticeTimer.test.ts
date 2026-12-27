@@ -95,6 +95,7 @@ describe('usePracticeTimer', () => {
 
     act(() => {
       result.current.setDurationMinutes(POMODORO_LONG_MINUTES);
+      result.current.setStudyTopic('Estudios de Chopin');
     });
 
     expect(result.current.durationMinutes).toBe(50);
@@ -130,6 +131,7 @@ describe('usePracticeTimer', () => {
       expect.objectContaining({
         totalSeconds: POMODORO_LONG_MINUTES * 60,
         pomodoros: 2,
+        studyTopic: 'Estudios de Chopin',
       })
     );
   });

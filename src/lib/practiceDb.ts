@@ -53,6 +53,7 @@ export function setActivePracticeUser(name: string): string {
 export interface PracticeSessionRow {
   id: number;
   user_name?: string;
+  study_topic?: string;
   started_at: string;
   ended_at: string;
   total_seconds: number;
@@ -71,6 +72,7 @@ export interface SavePracticeSessionInput {
   endedAt: number;
   totalSeconds: number;
   pomodoros: number;
+  studyTopic?: string;
 }
 
 let dbPromise: Promise<Database> | null = null;
@@ -83,6 +85,7 @@ async function getDb(): Promise<Database> {
         CREATE TABLE IF NOT EXISTS practice_sessions (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           user_name TEXT NOT NULL DEFAULT 'Invitado',
+          study_topic TEXT NOT NULL DEFAULT '',
           started_at TEXT NOT NULL,
           ended_at TEXT NOT NULL,
           total_seconds INTEGER NOT NULL DEFAULT 0,
@@ -96,6 +99,12 @@ async function getDb(): Promise<Database> {
       if (!hasUserName) {
         await db.exec(
           `ALTER TABLE practice_sessions ADD COLUMN user_name TEXT NOT NULL DEFAULT 'Invitado';`
+        );
+      }
+      const hasStudyTopic = columns.some((col) => col.name === 'study_topic');
+      if (!hasStudyTopic) {
+        await db.exec(
+          `ALTER TABLE practice_sessions ADD COLUMN study_topic TEXT NOT NULL DEFAULT '';`
         );
       }
       return db;
@@ -112,6 +121,7 @@ export async function savePracticeSession(
 ): Promise<number> {
   const db = await getDb();
   const userName = getActivePracticeUser();
+  const studyTopic = (input.studyTopic ?? '').trim();
   const startedAtIso = new Date(input.startedAt).toISOString();
   const endedAtIso = new Date(input.endedAt).toISOString();
   const totalSeconds = Math.max(0, Math.round(input.totalSeconds));
@@ -120,18 +130,18 @@ export async function savePracticeSession(
   if (input.id != null) {
     const stmt = await db.prepare(
       `UPDATE practice_sessions
-       SET ended_at = ?, total_seconds = ?, pomodoros = ?
+       SET ended_at = ?, total_seconds = ?, pomodoros = ?, study_topic = ?
        WHERE id = ? AND user_name = ?`
     );
-    await stmt.run(endedAtIso, totalSeconds, pomodoros, input.id, userName);
+    await stmt.run(endedAtIso, totalSeconds, pomodoros, studyTopic, input.id, userName);
     return input.id;
   }
 
   const stmt = await db.prepare(
-    `INSERT INTO practice_sessions (user_name, started_at, ended_at, total_seconds, pomodoros)
-     VALUES (?, ?, ?, ?, ?)`
+    `INSERT INTO practice_sessions (user_name, study_topic, started_at, ended_at, total_seconds, pomodoros)
+     VALUES (?, ?, ?, ?, ?, ?)`
   );
-  const info = await stmt.run(userName, startedAtIso, endedAtIso, totalSeconds, pomodoros);
+  const info = await stmt.run(userName, studyTopic, startedAtIso, endedAtIso, totalSeconds, pomodoros);
 
   return Number(info.lastInsertRowid);
 }
@@ -162,7 +172,7 @@ export async function listPracticeSessions(
   const db = await getDb();
   const userName = getActivePracticeUser();
   const stmt = await db.prepare(
-    `SELECT id, user_name, started_at, ended_at, total_seconds, pomodoros, created_at
+    `SELECT id, user_name, study_topic, started_at, ended_at, total_seconds, pomodoros, created_at
      FROM practice_sessions
      WHERE user_name = ?
      ORDER BY started_at DESC
@@ -199,6 +209,7 @@ export interface PracticeBackupPayload {
     ended_at: string;
     total_seconds: number;
     pomodoros: number;
+    study_topic?: string;
   }>;
 }
 
@@ -231,6 +242,9 @@ export function parsePracticeBackup(raw: string): PracticeBackupPayload['session
         ended_at: row.ended_at,
         total_seconds: Math.max(0, Math.round(row.total_seconds)),
         pomodoros: Math.max(0, Math.round(row.pomodoros)),
+        ...(typeof row.study_topic === 'string' && row.study_topic.trim()
+          ? { study_topic: row.study_topic.trim() }
+          : {}),
       });
     }
     return valid;
@@ -243,7 +257,7 @@ export async function exportPracticeData(): Promise<PracticeBackupPayload> {
   const db = await getDb();
   const userName = getActivePracticeUser();
   const stmt = await db.prepare(
-    `SELECT started_at, ended_at, total_seconds, pomodoros
+    `SELECT started_at, ended_at, total_seconds, pomodoros, study_topic
      FROM practice_sessions
      WHERE user_name = ?
      ORDER BY started_at ASC`
@@ -280,8 +294,8 @@ export async function importPracticeData(raw: string): Promise<number> {
 
   let inserted = 0;
   const insertStmt = await db.prepare(
-    `INSERT INTO practice_sessions (user_name, started_at, ended_at, total_seconds, pomodoros)
-     VALUES (?, ?, ?, ?, ?)`
+    `INSERT INTO practice_sessions (user_name, study_topic, started_at, ended_at, total_seconds, pomodoros)
+     VALUES (?, ?, ?, ?, ?, ?)`
   );
 
   await db.transaction(async () => {
@@ -289,7 +303,14 @@ export async function importPracticeData(raw: string): Promise<number> {
       const key = `${s.started_at}|${s.ended_at}|${s.total_seconds}|${s.pomodoros}`;
       if (existingKeys.has(key)) continue;
       existingKeys.add(key);
-      await insertStmt.run(userName, s.started_at, s.ended_at, s.total_seconds, s.pomodoros);
+      await insertStmt.run(
+        userName,
+        (s.study_topic ?? '').trim(),
+        s.started_at,
+        s.ended_at,
+        s.total_seconds,
+        s.pomodoros
+      );
       inserted += 1;
     }
   });

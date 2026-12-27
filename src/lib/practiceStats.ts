@@ -6,6 +6,7 @@ export interface DailyPracticeStat {
   firstStartedAt: string;
   totalSeconds: number;
   pomodoros: number;
+  topics: string[];
 }
 
 export interface PracticeStatsSummary {
@@ -20,7 +21,7 @@ export interface PracticeStatsSummary {
 
 export type PracticeSessionLike = Pick<
   PracticeSessionRow,
-  'started_at' | 'total_seconds' | 'pomodoros'
+  'started_at' | 'total_seconds' | 'pomodoros' | 'study_topic'
 >;
 
 function toLocalDateKey(date: Date): string {
@@ -67,7 +68,7 @@ export function computePracticeStats(
 
   const byDay = new Map<
     string,
-    { totalSeconds: number; pomodoros: number; firstStartedAt: string }
+    { totalSeconds: number; pomodoros: number; firstStartedAt: string; topics: Set<string> }
   >();
 
   let totalPomodoros = 0;
@@ -82,6 +83,7 @@ export function computePracticeStats(
     if (Number.isNaN(started.getTime())) continue;
 
     const key = toLocalDateKey(started);
+    const topic = (session.study_topic ?? '').trim();
     totalPomodoros += poms;
     totalSeconds += secs;
 
@@ -91,10 +93,12 @@ export function computePracticeStats(
         totalSeconds: secs,
         pomodoros: poms,
         firstStartedAt: session.started_at,
+        topics: new Set(topic ? [topic] : []),
       });
     } else {
       existing.totalSeconds += secs;
       existing.pomodoros += poms;
+      if (topic) existing.topics.add(topic);
       if (new Date(session.started_at).getTime() < new Date(existing.firstStartedAt).getTime()) {
         existing.firstStartedAt = session.started_at;
       }
@@ -118,6 +122,7 @@ export function computePracticeStats(
       firstStartedAt: entry.firstStartedAt,
       totalSeconds: entry.totalSeconds,
       pomodoros: entry.pomodoros,
+      topics: [...entry.topics],
     }));
 
   return {

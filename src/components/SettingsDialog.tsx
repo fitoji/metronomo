@@ -48,7 +48,6 @@ export function SettingsDialog({ activeUser, users, onSelectUser }: SettingsDial
         magnetStrength={3}
         tilt={11}
         scale={1.06}
-        wrapperClassName="fixed top-4 right-4 z-20"
       >
         <DialogTrigger
           aria-label="Configuración"

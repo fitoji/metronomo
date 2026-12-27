@@ -276,6 +276,10 @@ test('practice timer buttons switch between start, pause, continue and reset', a
   const user = userEvent.setup();
   render(<App />);
 
+  const topicInput = screen.getByLabelText('¿Qué estás estudiando?') as HTMLInputElement;
+  await user.type(topicInput, 'Escalas menores');
+  expect(topicInput.value).toBe('Escalas menores');
+
   const durationSwitch = screen.getByRole('switch', { name: 'Pomodoro de 50 minutos' });
   expect(screen.getByRole('progressbar', { name: 'Progreso del pomodoro' }).getAttribute('aria-valuenow')).toBe('0');
   expect(durationSwitch.getAttribute('aria-checked')).toBe('false');
@@ -307,7 +311,7 @@ test('practice timer buttons switch between start, pause, continue and reset', a
   await user.click(screen.getByRole('button', { name: 'Ver estadísticas' }));
   expect(screen.getByTestId('practice-stats-card')).toBeTruthy();
   await user.click(screen.getByRole('button', { name: 'Ocultar estadísticas' }));
-  expect(screen.queryByTestId('practice-stats-card')).toBeNull();
+  await waitFor(() => expect(screen.queryByTestId('practice-stats-card')).toBeNull());
 });
 
 test('settings dialog switches active user profile', async () => {

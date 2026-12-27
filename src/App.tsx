@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   DndContext,
   KeyboardSensor,
@@ -12,7 +13,7 @@ import { restrictToParentElement } from '@dnd-kit/modifiers';
 import { Button } from '@ui-sdk/react/button';
 import { Progress, ProgressIndicator, ProgressTrack } from '@ui-sdk/react/progress';
 import { Switch, SwitchThumb } from '@ui-sdk/react/switch';
-import { Play, Square, Minus, Plus, Timer, Pause, RotateCcw, Check, BarChart3 } from 'lucide-react';
+import { Play, Square, Minus, Plus, Timer, Pause, RotateCcw, Check, BarChart3, BookOpen } from 'lucide-react';
 import BorderGlow from '@/components/BorderGlow';
 import CountUp from '@/components/CountUp';
 import { DraggableCard, freePositionCoordinates } from '@/components/DraggableCard';
@@ -53,6 +54,7 @@ function App() {
   const [saveError, setSaveError] = useState(false);
   const [showStats, setShowStats] = useState(false);
   const [stats, setStats] = useState<PracticeStatsSummary>(() => computePracticeStats([]));
+  const shouldReduceMotion = useReducedMotion();
   const [activeUser, setActiveUser] = useState<string>(() => getActivePracticeUser());
   const [users, setUsers] = useState<string[]>(() => getStoredPracticeUsers());
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -486,6 +488,24 @@ function App() {
             </div>
           </div>
 
+          <div className="mb-5">
+            <div className="relative flex items-center">
+              <BookOpen
+                className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-stone-500"
+                aria-hidden="true"
+              />
+              <input
+                type="text"
+                value={practice.studyTopic}
+                onChange={(e) => practice.setStudyTopic(e.target.value)}
+                placeholder="¿Qué estás estudiando? (ej. Escalas, Bach...)"
+                aria-label="¿Qué estás estudiando?"
+                maxLength={120}
+                className="h-9 w-full rounded-xl border border-stone-800 bg-stone-950/60 pl-9 pr-3 text-xs text-stone-100 placeholder:text-stone-500 transition-colors focus:border-amber-400/50 focus:outline-none"
+              />
+            </div>
+          </div>
+
           <div className="text-center mb-5">
             <span
               data-testid="practice-timer"
@@ -633,42 +653,54 @@ function App() {
           )}
         </div>
         </BorderGlow>
-        {showStats && (
-          <PracticeStatsCard
-            stats={stats}
-            liveTotalSeconds={practice.totalSeconds}
-            livePomodoros={practice.completedPomodoros}
-            onExportDb={handleExportDb}
-            onImportDb={handleImportDb}
-          />
-        )}
+        <AnimatePresence initial={false}>
+          {showStats && (
+            <motion.div
+              key="practice-stats-card"
+              initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -12, scale: 0.97 }}
+              animate={shouldReduceMotion ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
+              exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -8, scale: 0.97 }}
+              transition={{ duration: shouldReduceMotion ? 0.1 : 0.24, ease: [0.22, 1, 0.36, 1] }}
+              style={{ transformOrigin: 'top center' }}
+            >
+              <PracticeStatsCard
+                stats={stats}
+                liveTotalSeconds={practice.totalSeconds}
+                livePomodoros={practice.completedPomodoros}
+                onExportDb={handleExportDb}
+                onImportDb={handleImportDb}
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
         </DraggableCard>
       </DndContext>
 
-      {layout.isDesktop && (
-        <Magnet
-          padding={56}
-          magnetStrength={3}
-          tilt={11}
-          scale={1.06}
-          wrapperClassName="fixed bottom-4 right-4 z-20"
-        >
-          <Button
-            onClick={layout.reset}
-            aria-label="Reordenar tarjetas"
-            className="inline-flex items-center gap-2 rounded-full border border-amber-200/15 bg-stone-900/80 px-3.5 py-2 text-xs font-medium text-stone-200 shadow-lg backdrop-blur-md transition-colors hover:border-amber-400/35 hover:text-amber-200"
+      <div className="fixed bottom-4 right-4 z-20 flex items-center gap-2">
+        {layout.isDesktop && (
+          <Magnet
+            padding={56}
+            magnetStrength={3}
+            tilt={11}
+            scale={1.06}
           >
-            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-            Reordenar
-          </Button>
-        </Magnet>
-      )}
+            <Button
+              onClick={layout.reset}
+              aria-label="Reordenar tarjetas"
+              className="inline-flex items-center gap-2 rounded-full border border-amber-200/15 bg-stone-900/80 px-3.5 py-2 text-xs font-medium text-stone-200 shadow-lg backdrop-blur-md transition-colors hover:border-amber-400/35 hover:text-amber-200"
+            >
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              Reordenar
+            </Button>
+          </Magnet>
+        )}
 
-      <SettingsDialog
-        activeUser={activeUser}
-        users={users}
-        onSelectUser={handleSelectUser}
-      />
+        <SettingsDialog
+          activeUser={activeUser}
+          users={users}
+          onSelectUser={handleSelectUser}
+        />
+      </div>
     </div>
   );
 }
