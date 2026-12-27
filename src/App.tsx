@@ -150,7 +150,7 @@ function App() {
           </div>
         </header>
 
-        <div className="bg-neutral-900 border border-neutral-800 rounded-3xl p-8 shadow-2xl shadow-black/50">
+        <div className="rounded-3xl border border-white/10 bg-neutral-900/55 p-8 shadow-2xl shadow-black/40 backdrop-blur-xl">
           <div className="flex items-center justify-center gap-6 mb-8">
             {[0, 1, 2, 3].map((i) => (
               <div
@@ -222,7 +222,7 @@ function App() {
           </Button>
         </div>
 
-        <div className="bg-neutral-900 border border-neutral-800 rounded-3xl p-8 mt-6 shadow-2xl shadow-black/50">
+        <div className="rounded-3xl border border-white/10 bg-neutral-900/55 p-8 mt-6 shadow-2xl shadow-black/40 backdrop-blur-xl">
           <div className="flex items-center justify-between mb-6">
             <div className="flex items-center gap-3">
               <div className="w-9 h-9 rounded-full bg-emerald-400/10 border border-emerald-400/20 flex items-center justify-center">
