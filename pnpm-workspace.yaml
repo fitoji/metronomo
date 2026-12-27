@@ -1,2 +1,5 @@
 allowBuilds:
   esbuild: true
+permissions:
+  '@ui-sdk/core':
+    skills: true
