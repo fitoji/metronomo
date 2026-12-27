@@ -1,26 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Button } from '@ui-sdk/react/button';
 import { Play, Square, Minus, Plus, Music4, Timer, Pause, RotateCcw, Check } from 'lucide-react';
+import { TempoPresets } from '@/components/TempoPresets';
+import { TempoSlider } from '@/components/TempoSlider';
 import { useMetronome, type BeatEvent } from '@/hooks/useMetronome';
 import { usePracticeTimer } from '@/hooks/usePracticeTimer';
 import { supabase } from '@/lib/supabase';
+import { MAX_BPM, MIN_BPM, MÄLZEL_SCALE, PRESETS, nearestScaleIndex } from '@/lib/tempo';
 import { cn } from '@/lib/utils';
-
-const MÄLZEL_SCALE = [
-  40, 42, 44, 46, 48, 50, 52, 54, 56, 58, 60, 63, 66, 69, 72, 76, 80, 84, 88,
-  92, 96, 100, 104, 108, 112, 116, 120, 126, 132, 138, 144, 152, 160, 168, 176,
-  184, 192, 200, 208,
-];
-const MIN_BPM = MÄLZEL_SCALE[0];
-const MAX_BPM = MÄLZEL_SCALE[MÄLZEL_SCALE.length - 1];
-
-const PRESETS = [
-  { label: 'Largo', bpm: 50 },
-  { label: 'Adagio', bpm: 76 },
-  { label: 'Andante', bpm: 100 },
-  { label: 'Moderato', bpm: 120 },
-  { label: 'Allegro', bpm: 156 },
-  { label: 'Presto', bpm: 190 },
-];
 
 function App() {
   const [activeBeat, setActiveBeat] = useState(-1);
@@ -116,14 +103,6 @@ function App() {
     });
   };
 
-  const nearestScaleIndex = (value: number) => {
-    let best = 0;
-    for (let i = 1; i < MÄLZEL_SCALE.length; i++) {
-      if (Math.abs(MÄLZEL_SCALE[i] - value) < Math.abs(MÄLZEL_SCALE[best] - value)) best = i;
-    }
-    return best;
-  };
-
   const stepScale = (direction: 1 | -1) => {
     if (direction === -1) {
       const next = [...MÄLZEL_SCALE].reverse().find((m) => m < bpm);
@@ -136,6 +115,8 @@ function App() {
 
   const canDecrement = bpm > MIN_BPM;
   const canIncrement = bpm < MAX_BPM;
+  const scaleIndex = MÄLZEL_SCALE.indexOf(bpm);
+  const activePresetLabel = PRESETS.find((preset) => preset.bpm === bpm)?.label ?? null;
 
   return (
     <div className="min-h-screen bg-neutral-950 text-neutral-100 flex flex-col items-center justify-center p-6 selection:bg-amber-400/30">
@@ -175,36 +156,32 @@ function App() {
           </div>
 
           <div className="flex items-center justify-center gap-4 mb-8">
-            <button
+            <Button
               onClick={() => stepScale(-1)}
               disabled={isPlaying || !canDecrement}
               aria-label="Bajar tempo"
               className="w-12 h-12 rounded-full border border-neutral-700 text-neutral-300 flex items-center justify-center hover:bg-neutral-800 hover:border-neutral-600 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
             >
               <Minus className="w-5 h-5" />
-            </button>
-            <input
-              type="range"
-              min={0}
-              max={MÄLZEL_SCALE.length - 1}
-              value={MÄLZEL_SCALE.indexOf(bpm) === -1 ? nearestScaleIndex(bpm) : MÄLZEL_SCALE.indexOf(bpm)}
-              onChange={(e) => changeBpm(MÄLZEL_SCALE[Number(e.target.value)])}
-              aria-label="Tempo en BPM"
-              className="flex-1 accent-amber-400 cursor-pointer disabled:cursor-not-allowed"
+            </Button>
+            <TempoSlider
+              index={scaleIndex === -1 ? nearestScaleIndex(bpm) : scaleIndex}
+              onIndexChange={(index) => changeBpm(MÄLZEL_SCALE[index])}
               disabled={isPlaying}
             />
-            <button
+            <Button
               onClick={() => stepScale(1)}
               disabled={isPlaying || !canIncrement}
               aria-label="Subir tempo"
               className="w-12 h-12 rounded-full border border-neutral-700 text-neutral-300 flex items-center justify-center hover:bg-neutral-800 hover:border-neutral-600 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
             >
               <Plus className="w-5 h-5" />
-            </button>
+            </Button>
           </div>
 
-          <button
+          <Button
             onClick={handlePlayStop}
+            aria-label={isPlaying ? 'Detener metrónomo' : 'Iniciar metrónomo'}
             className={cn(
               'w-full h-16 rounded-2xl font-semibold text-lg flex items-center justify-center gap-2 transition-all duration-150 active:scale-[0.98]',
               isPlaying
@@ -223,7 +200,7 @@ function App() {
                 Iniciar
               </>
             )}
-          </button>
+          </Button>
         </div>
 
         <div className="bg-neutral-900 border border-neutral-800 rounded-3xl p-8 mt-6 shadow-2xl shadow-black/50">
@@ -252,30 +229,31 @@ function App() {
 
           <div className="flex items-center justify-center gap-3">
             {practice.status === 'running' ? (
-              <button
+              <Button
                 onClick={practice.pause}
                 className="flex-1 h-12 rounded-xl border border-amber-400/30 bg-amber-400/10 text-amber-400 font-medium flex items-center justify-center gap-2 hover:bg-amber-400/20 transition-colors active:scale-[0.98]"
               >
                 <Pause className="w-4 h-4 fill-current" />
                 Pausar
-              </button>
+              </Button>
             ) : (
-              <button
+              <Button
                 onClick={practice.start}
                 className="flex-1 h-12 rounded-xl bg-emerald-400 text-neutral-950 font-semibold flex items-center justify-center gap-2 hover:bg-emerald-300 shadow-lg shadow-emerald-400/20 transition-colors active:scale-[0.98]"
               >
                 <Play className="w-4 h-4 fill-current" />
                 {practice.status === 'paused' ? 'Continuar' : 'Iniciar tiempo de práctica'}
-              </button>
+              </Button>
             )}
             {practice.status !== 'idle' && (
-              <button
+              <Button
                 onClick={practice.reset}
                 aria-label="Reiniciar temporizador"
+                data-agent-confirm="Reinicia el temporizador y descarta el tiempo de práctica actual"
                 className="w-12 h-12 rounded-xl border border-neutral-700 text-neutral-400 flex items-center justify-center hover:bg-neutral-800 hover:border-neutral-600 transition-colors"
               >
                 <RotateCcw className="w-4 h-4" />
-              </button>
+              </Button>
             )}
           </div>
 
@@ -286,24 +264,11 @@ function App() {
           )}
         </div>
 
-        <div className="grid grid-cols-3 gap-2 mt-6">
-          {PRESETS.map((preset) => (
-            <button
-              key={preset.label}
-              onClick={() => changeBpm(preset.bpm)}
-              disabled={isPlaying}
-              className={cn(
-                'py-3 px-2 rounded-xl border text-center transition-colors disabled:opacity-40 disabled:cursor-not-allowed',
-                bpm === preset.bpm
-                  ? 'border-amber-400/40 bg-amber-400/10'
-                  : 'border-neutral-800 hover:border-neutral-700 hover:bg-neutral-900'
-              )}
-            >
-              <span className="block text-xs text-neutral-500">{preset.label}</span>
-              <span className="block text-sm font-medium text-neutral-200">{preset.bpm} BPM</span>
-            </button>
-          ))}
-        </div>
+        <TempoPresets
+          activeLabel={activePresetLabel}
+          onSelect={(preset) => changeBpm(preset.bpm)}
+          disabled={isPlaying}
+        />
       </div>
     </div>
   );
