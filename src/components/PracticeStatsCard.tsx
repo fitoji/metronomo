@@ -178,7 +178,7 @@ export function PracticeStatsCard({
             onClick={() => void handleExport()}
             disabled={busy}
             aria-label="Descargar base de datos"
-            className="w-full h-9 rounded-xl border border-stone-700/80 bg-stone-950/50 px-3 text-xs font-medium text-stone-200 flex items-center justify-center gap-1.5 hover:border-amber-400/35 hover:text-amber-200 transition-colors disabled:opacity-40"
+            className="w-full h-11 rounded-xl border border-stone-700/80 bg-stone-950/50 px-3 text-xs font-medium text-stone-200 flex items-center justify-center gap-1.5 hover:border-amber-400/35 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 transition-colors disabled:opacity-40"
           >
             <Download className="w-3.5 h-3.5" aria-hidden="true" />
             Descargar DB
@@ -197,7 +197,7 @@ export function PracticeStatsCard({
             onClick={() => fileInputRef.current?.click()}
             disabled={busy}
             aria-label="Cargar base de datos"
-            className="w-full h-9 rounded-xl border border-amber-400/25 bg-amber-400/10 px-3 text-xs font-medium text-amber-300 flex items-center justify-center gap-1.5 hover:bg-amber-400/20 transition-colors disabled:opacity-40"
+            className="w-full h-11 rounded-xl border border-amber-400/25 bg-amber-400/10 px-3 text-xs font-medium text-amber-300 flex items-center justify-center gap-1.5 hover:bg-amber-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 transition-colors disabled:opacity-40"
           >
             <Upload className="w-3.5 h-3.5" aria-hidden="true" />
             Cargar DB

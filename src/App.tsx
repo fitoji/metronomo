@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   DndContext,
@@ -19,10 +19,15 @@ import CountUp from '@/components/CountUp';
 import { DraggableCard, freePositionCoordinates } from '@/components/DraggableCard';
 import Magnet from '@/components/Magnet';
 import ParticleRays from '@/components/ParticleRays';
-import { PracticeStatsCard } from '@/components/PracticeStatsCard';
-import { SettingsDialog } from '@/components/SettingsDialog';
 import { TempoPresets } from '@/components/TempoPresets';
 import CometDial from '@/components/CometDial';
+
+const PracticeStatsCard = lazy(() =>
+  import('@/components/PracticeStatsCard').then((m) => ({ default: m.PracticeStatsCard }))
+);
+const SettingsDialog = lazy(() =>
+  import('@/components/SettingsDialog').then((m) => ({ default: m.SettingsDialog }))
+);
 import { useCardLayout } from '@/hooks/useCardLayout';
 import { useMetronome, type BeatEvent } from '@/hooks/useMetronome';
 import {
@@ -264,12 +269,12 @@ function App() {
   const activePresetLabel = PRESETS.find((preset) => preset.bpm === bpm)?.label ?? null;
 
   return (
-    <div
+    <main
       ref={containerRef}
       className={cn(
-        'relative min-h-dvh w-full overflow-x-hidden overscroll-contain bg-stone-950 text-stone-100 p-6 selection:bg-amber-400/30',
+        'relative min-h-dvh w-full overflow-x-hidden overscroll-contain bg-stone-950 text-stone-100 p-6 pb-20 selection:bg-amber-400/30',
         layout.isDesktop
-          ? 'lg:h-dvh lg:overflow-hidden'
+          ? 'lg:h-dvh lg:overflow-hidden lg:pb-6'
           : 'flex flex-col items-center justify-center gap-6'
       )}
     >
@@ -279,12 +284,12 @@ function App() {
           particleColor="#fde68a"
           angle={0}
           spread={1}
-          particleCount={16500}
+          particleCount={shouldReduceMotion ? 0 : layout.isDesktop ? 16500 : 6000}
           sparkle={1}
           rippleStrength={1}
           pulse={beatPulse}
           pulseStrength={activeBeat === 0 ? 1.1 : activeBeat > 0 ? 0.7 : 0}
-          intro
+          intro={!shouldReduceMotion}
           length={1.05}
           rayCount={10}
         />
@@ -326,8 +331,8 @@ function App() {
                   activeBeat === i
                     ? i === 0
                       ? 'bg-amber-400 scale-150 shadow-[0_0_20px_rgba(251,191,36,0.7)]'
-                      : 'bg-neutral-300 scale-125 shadow-[0_0_12px_rgba(255,255,255,0.4)]'
-                    : 'bg-neutral-800'
+                      : 'bg-stone-300 scale-125 shadow-[0_0_12px_rgba(255,255,255,0.4)]'
+                    : 'bg-stone-800'
                 )}
               />
             ))}
@@ -341,7 +346,7 @@ function App() {
               >
                 <CountUp to={bpm} from={0} duration={0.45} easing="easeOut" trigger="load" />
               </span>
-              <span className="text-xl text-neutral-500 font-medium">BPM</span>
+              <span className="text-xl text-stone-500 font-medium">BPM</span>
             </div>
           </div>
 
@@ -351,7 +356,7 @@ function App() {
                 onClick={() => stepScale(-1)}
                 disabled={isPlaying || !canDecrement}
                 aria-label="Bajar tempo"
-                className="w-12 h-12 rounded-full border border-neutral-700 text-neutral-300 flex items-center justify-center hover:bg-neutral-800 hover:border-neutral-600 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+                className="w-12 h-12 rounded-full border border-stone-700 text-stone-300 flex items-center justify-center hover:bg-stone-800 hover:border-stone-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
               >
                 <Minus className="w-5 h-5" />
               </Button>
@@ -378,7 +383,7 @@ function App() {
                 onClick={() => stepScale(1)}
                 disabled={isPlaying || !canIncrement}
                 aria-label="Subir tempo"
-                className="w-12 h-12 rounded-full border border-neutral-700 text-neutral-300 flex items-center justify-center hover:bg-neutral-800 hover:border-neutral-600 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+                className="w-12 h-12 rounded-full border border-stone-700 text-stone-300 flex items-center justify-center hover:bg-stone-800 hover:border-stone-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
               >
                 <Plus className="w-5 h-5" />
               </Button>
@@ -398,10 +403,10 @@ function App() {
               onClick={handlePlayStop}
               aria-label={isPlaying ? 'Detener metrónomo' : 'Iniciar metrónomo'}
               className={cn(
-                'w-full h-16 rounded-2xl font-semibold text-lg flex items-center justify-center gap-2 transition-all duration-150 active:scale-[0.98]',
+                'w-full h-16 rounded-2xl font-semibold text-lg flex items-center justify-center gap-2 transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300',
                 isPlaying
                   ? 'bg-red-500/10 border border-red-500/30 text-red-400 hover:bg-red-500/20'
-                  : 'bg-amber-400 text-neutral-950 hover:bg-amber-300 shadow-lg shadow-amber-400/20'
+                  : 'bg-amber-400 text-stone-950 hover:bg-amber-300 shadow-lg shadow-amber-400/20'
               )}
             >
               {isPlaying ? (
@@ -476,7 +481,7 @@ function App() {
                   aria-label={showStats ? 'Ocultar estadísticas' : 'Ver estadísticas'}
                   aria-expanded={showStats}
                   className={cn(
-                    'w-9 h-9 rounded-xl border flex items-center justify-center transition-colors',
+                    'w-11 h-11 rounded-xl border flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60',
                     showStats
                       ? 'border-amber-400/40 bg-amber-400/15 text-amber-300'
                       : 'border-stone-700 text-stone-400 hover:bg-stone-800 hover:text-amber-300'
@@ -501,7 +506,7 @@ function App() {
                 placeholder="¿Qué estás estudiando? (ej. Escalas, Bach...)"
                 aria-label="¿Qué estás estudiando?"
                 maxLength={120}
-                className="h-9 w-full rounded-xl border border-stone-800 bg-stone-950/60 pl-9 pr-3 text-xs text-stone-100 placeholder:text-stone-500 transition-colors focus:border-amber-400/50 focus:outline-none"
+                className="h-11 w-full rounded-xl border border-stone-800 bg-stone-950/60 pl-9 pr-3 text-xs text-stone-100 placeholder:text-stone-500 transition-colors focus:border-amber-400/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/40"
               />
             </div>
           </div>
@@ -562,14 +567,14 @@ function App() {
               disabled={practice.status !== 'idle'}
               aria-label="Pomodoro de 50 minutos"
               className={cn(
-                'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border border-stone-700 bg-stone-800/90 p-0.5 transition-colors',
+                'relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border border-stone-700 bg-stone-800/90 p-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60',
                 'data-[checked]:border-amber-400/50 data-[checked]:bg-amber-400/25',
                 'data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50'
               )}
             >
               <SwitchThumb
                 className={cn(
-                  'pointer-events-none block h-4.5 w-4.5 rounded-full bg-stone-300 shadow-sm transition-transform duration-200',
+                  'pointer-events-none block h-5 w-5 rounded-full bg-stone-300 shadow-sm transition-transform duration-200',
                   'data-[checked]:translate-x-5 data-[checked]:bg-amber-300'
                 )}
               />
@@ -608,7 +613,7 @@ function App() {
               >
                 <Button
                   onClick={practice.pause}
-                  className="w-full h-12 rounded-xl border border-orange-300/30 bg-orange-400/10 text-orange-300 font-medium flex items-center justify-center gap-2 hover:bg-orange-400/20 transition-colors active:scale-[0.98]"
+                  className="w-full h-12 rounded-xl border border-orange-300/30 bg-orange-400/10 text-orange-300 font-medium flex items-center justify-center gap-2 hover:bg-orange-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-300/60 transition-colors active:scale-[0.98]"
                 >
                   <Pause className="w-4 h-4 fill-current" />
                   Pausar
@@ -625,7 +630,7 @@ function App() {
               >
                 <Button
                   onClick={practice.start}
-                  className="w-full h-12 rounded-xl bg-amber-400 text-stone-950 font-semibold flex items-center justify-center gap-2 hover:bg-amber-300 shadow-lg shadow-amber-500/20 transition-colors active:scale-[0.98]"
+                  className="w-full h-12 rounded-xl bg-amber-400 text-stone-950 font-semibold flex items-center justify-center gap-2 hover:bg-amber-300 shadow-lg shadow-amber-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 transition-colors active:scale-[0.98]"
                 >
                   <Play className="w-4 h-4 fill-current" />
                   {practice.status === 'paused' ? 'Continuar' : 'Iniciar tiempo de práctica'}
@@ -638,7 +643,7 @@ function App() {
                   onClick={practice.reset}
                   aria-label="Reiniciar temporizador"
                   data-agent-confirm="Reinicia el temporizador y descarta el tiempo de práctica actual"
-                  className="w-12 h-12 rounded-xl border border-neutral-700 text-neutral-400 flex items-center justify-center hover:bg-neutral-800 hover:border-neutral-600 transition-colors"
+                  className="w-12 h-12 rounded-xl border border-stone-700 text-stone-400 flex items-center justify-center hover:bg-stone-800 hover:border-stone-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 transition-colors"
                 >
                   <RotateCcw className="w-4 h-4" />
                 </Button>
@@ -663,13 +668,15 @@ function App() {
               transition={{ duration: shouldReduceMotion ? 0.1 : 0.24, ease: [0.22, 1, 0.36, 1] }}
               style={{ transformOrigin: 'top center' }}
             >
-              <PracticeStatsCard
-                stats={stats}
-                liveTotalSeconds={practice.totalSeconds}
-                livePomodoros={practice.completedPomodoros}
-                onExportDb={handleExportDb}
-                onImportDb={handleImportDb}
-              />
+              <Suspense fallback={null}>
+                <PracticeStatsCard
+                  stats={stats}
+                  liveTotalSeconds={practice.totalSeconds}
+                  livePomodoros={practice.completedPomodoros}
+                  onExportDb={handleExportDb}
+                  onImportDb={handleImportDb}
+                />
+              </Suspense>
             </motion.div>
           )}
         </AnimatePresence>
@@ -687,7 +694,7 @@ function App() {
             <Button
               onClick={layout.reset}
               aria-label="Reordenar tarjetas"
-              className="inline-flex items-center gap-2 rounded-full border border-amber-200/15 bg-stone-900/80 px-3.5 py-2 text-xs font-medium text-stone-200 shadow-lg backdrop-blur-md transition-colors hover:border-amber-400/35 hover:text-amber-200"
+              className="inline-flex min-h-11 items-center gap-2 rounded-full border border-amber-200/15 bg-stone-900/80 px-4 py-2 text-xs font-medium text-stone-200 shadow-lg backdrop-blur-md transition-colors hover:border-amber-400/35 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
             >
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
               Reordenar
@@ -695,13 +702,15 @@ function App() {
           </Magnet>
         )}
 
-        <SettingsDialog
-          activeUser={activeUser}
-          users={users}
-          onSelectUser={handleSelectUser}
-        />
+        <Suspense fallback={null}>
+          <SettingsDialog
+            activeUser={activeUser}
+            users={users}
+            onSelectUser={handleSelectUser}
+          />
+        </Suspense>
       </div>
-    </div>
+    </main>
   );
 }
 

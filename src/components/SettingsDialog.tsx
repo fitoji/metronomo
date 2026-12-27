@@ -51,7 +51,7 @@ export function SettingsDialog({ activeUser, users, onSelectUser }: SettingsDial
       >
         <DialogTrigger
           aria-label="Configuración"
-          className="inline-flex items-center gap-2 rounded-full border border-amber-200/15 bg-stone-900/80 px-3.5 py-2 text-xs font-medium text-stone-200 shadow-lg backdrop-blur-md transition-colors hover:border-amber-400/35 hover:text-amber-200"
+          className="inline-flex min-h-11 items-center gap-2 rounded-full border border-amber-200/15 bg-stone-900/80 px-4 py-2 text-xs font-medium text-stone-200 shadow-lg backdrop-blur-md transition-colors hover:border-amber-400/35 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
         >
           <Settings className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
           <span data-testid="active-user-label" className="max-w-[120px] truncate">
@@ -74,7 +74,7 @@ export function SettingsDialog({ activeUser, users, onSelectUser }: SettingsDial
           </div>
           <DialogClose
             aria-label="Cerrar configuración"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-stone-400 transition-colors hover:bg-stone-800 hover:text-stone-100"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-stone-400 transition-colors hover:bg-stone-800 hover:text-stone-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </DialogClose>
@@ -96,11 +96,11 @@ export function SettingsDialog({ activeUser, users, onSelectUser }: SettingsDial
                 onChange={(e) => setDraftName(e.target.value)}
                 placeholder="Ej. Fito"
                 autoComplete="off"
-                className="h-10 flex-1 rounded-xl border border-stone-700 bg-stone-900/90 px-3 text-sm text-stone-100 placeholder:text-stone-500 focus:border-amber-400/60 focus:outline-none"
+                className="h-11 flex-1 rounded-xl border border-stone-700 bg-stone-900/90 px-3 text-sm text-stone-100 placeholder:text-stone-500 focus:border-amber-400/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/40"
               />
               <Button
                 type="submit"
-                className="h-10 rounded-xl bg-amber-400 px-4 text-xs font-semibold text-stone-950 transition-colors hover:bg-amber-300"
+                className="h-11 rounded-xl bg-amber-400 px-4 text-xs font-semibold text-stone-950 transition-colors hover:bg-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
               >
                 Guardar
               </Button>
@@ -121,7 +121,7 @@ export function SettingsDialog({ activeUser, users, onSelectUser }: SettingsDial
                       type="button"
                       onClick={() => void handlePickUser(user)}
                       className={cn(
-                        'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',
+                        'inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60',
                         isActive
                           ? 'border-amber-400/50 bg-amber-400/15 text-amber-200'
                           : 'border-stone-700 bg-stone-900/70 text-stone-300 hover:border-amber-400/30 hover:text-stone-100'

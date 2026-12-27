@@ -143,8 +143,8 @@ test('an agent can find and use every control', async () => {
     ['Adagio 76 BPM', '76 BPM'],
     ['Andante 100 BPM', '100 BPM'],
     ['Moderato 120 BPM', '120 BPM'],
-    ['Allegro 156 BPM', '152 BPM'],
-    ['Presto 190 BPM', '192 BPM'],
+    ['Allegro 156 BPM', '156 BPM'],
+    ['Presto 190 BPM', '190 BPM'],
   ] as const) {
     const result = await agent.act({
       steps: [{ ref: label, action: 'setPressed', args: [true] }],
@@ -309,7 +309,7 @@ test('practice timer buttons switch between start, pause, continue and reset', a
 
   expect(screen.queryByTestId('practice-stats-card')).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Ver estadísticas' }));
-  expect(screen.getByTestId('practice-stats-card')).toBeTruthy();
+  expect(await screen.findByTestId('practice-stats-card')).toBeTruthy();
   await user.click(screen.getByRole('button', { name: 'Ocultar estadísticas' }));
   await waitFor(() => expect(screen.queryByTestId('practice-stats-card')).toBeNull());
 });
@@ -320,7 +320,7 @@ test('settings dialog switches active user profile', async () => {
 
   expect(screen.getByTestId('active-user-label').textContent).toBe('Invitado');
 
-  await user.click(screen.getByRole('button', { name: 'Configuración' }));
+  await user.click(await screen.findByRole('button', { name: 'Configuración' }));
   const input = await screen.findByLabelText('Nombre de usuario');
   await user.clear(input);
   await user.type(input, 'Fito');
@@ -331,7 +331,7 @@ test('settings dialog switches active user profile', async () => {
   );
 
   // Reopen dialog and switch back to Invitado via saved user pill
-  await user.click(screen.getByRole('button', { name: 'Configuración' }));
+  await user.click(await screen.findByRole('button', { name: 'Configuración' }));
   await user.click(await screen.findByRole('button', { name: 'Invitado' }));
 
   await waitFor(() =>

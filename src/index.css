@@ -1,2 +1,25 @@
 @import "@ui-sdk/core/layer.css";
 @import "tailwindcss";
+
+@theme {
+  --color-stage-gold: #fbbf24;
+  --color-stage-gold-deep: #f59e0b;
+  --color-stage-gold-highlight: #fde68a;
+  --color-stage-gold-soft: #fcd34d;
+  --color-warm-obsidian: #0c0a09;
+  --color-studio-surface: #191613;
+  --color-studio-surface-recessed: #1c1917;
+  --color-studio-border: #292524;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    background-color: var(--color-warm-obsidian);
+  }
+
+  input,
+  textarea {
+    caret-color: var(--color-stage-gold);
+  }
+}

@@ -125,6 +125,7 @@ const BorderGlow = ({
 
   useEffect(() => {
     if (!animated || !cardRef.current) return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
     const card = cardRef.current;
     const angleStart = 110;
     const angleEnd = 465;

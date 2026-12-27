@@ -177,8 +177,12 @@ const Magnet = ({
       if (engaged !== active) {
         active = engaged;
         entry.active = engaged;
-        if (engaged) wrapper.setAttribute('data-magnet-active', '');
-        else wrapper.removeAttribute('data-magnet-active');
+        if (engaged) {
+          wrapper.setAttribute('data-magnet-active', '');
+          inner.style.willChange = 'transform';
+        } else {
+          wrapper.removeAttribute('data-magnet-active');
+        }
         settingsRef.current.onActiveChange?.(engaged);
       }
       const steps = Math.ceil(dt / (1 / 120));
@@ -189,6 +193,7 @@ const Magnet = ({
           current[key] = target[key];
           velocity[key] = 0;
         });
+        if (!engaged) inner.style.willChange = 'auto';
       }
       apply();
       if (!resting) raf = requestAnimationFrame(frame);
@@ -230,7 +235,7 @@ const Magnet = ({
       style={{ position: 'relative', display: 'inline-block', ...style }}
       {...props}
     >
-      <div ref={innerRef} className={innerClassName} style={{ willChange: 'transform' }}>
+      <div ref={innerRef} className={innerClassName}>
         {children}
       </div>
     </div>

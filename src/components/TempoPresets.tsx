@@ -26,7 +26,7 @@ function TempoPresets({ activeLabel, onSelect, disabled = false }: TempoPresetsP
           key={preset.label}
           value={preset.label}
           className={cn(
-            'py-3 px-2 rounded-xl border text-center transition-colors data-[disabled]:cursor-not-allowed',
+            'py-3 px-2 rounded-xl border text-center transition-colors data-[disabled]:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60',
             'border-stone-800 bg-stone-900/40 hover:border-amber-400/30 hover:bg-stone-900/80',
             'data-[pressed]:border-amber-400/50 data-[pressed]:bg-amber-400/15',
             'data-[disabled]:opacity-40'
