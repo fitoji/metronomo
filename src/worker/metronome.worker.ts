@@ -3,8 +3,11 @@ import type { WorkerRequest, WorkerResponse } from './protocol';
 
 let intervalId: ReturnType<typeof setInterval> | null = null;
 let bpm = 120;
+let beatsPerBar = 4;
+let subdivisions = 1;
 let nextNoteTime = 0;
 let currentBeat = 0;
+let currentBar = 0;
 let started = false;
 
 const LOOKAHEAD = 0.1;
@@ -22,19 +25,26 @@ function tick() {
     // Send each beat ahead of its scheduled time so the main thread can
     // schedule the click on the AudioContext clock instead of a timer.
     const beat = currentBeat;
+    const bar = currentBar;
     const leadMs = Math.max(0, (nextNoteTime - now) * 1000);
-    const secondsPerBeat = 60 / bpm;
+    const secondsPerBeat = 60 / bpm / subdivisions;
     nextNoteTime += secondsPerBeat;
-    currentBeat = (currentBeat + 1) % 4;
+    currentBeat = (currentBeat + 1) % beatsPerBar;
+    if (currentBeat === 0) {
+      currentBar += 1;
+    }
 
-    post({ type: 'tick', beat, leadMs });
+    post({ type: 'tick', beat, bar, leadMs });
   }
 }
 
-function start(newBpm: number) {
+function start(newBpm: number, newBeatsPerBar = beatsPerBar, newSubdivisions = subdivisions) {
   if (started) stop();
   bpm = Number.isFinite(newBpm) && newBpm > 0 ? newBpm : 120;
+  beatsPerBar = Number.isFinite(newBeatsPerBar) && newBeatsPerBar > 0 ? newBeatsPerBar : 4;
+  subdivisions = Number.isFinite(newSubdivisions) && newSubdivisions > 0 ? newSubdivisions : 1;
   currentBeat = 0;
+  currentBar = 0;
   nextNoteTime = performance.now() / 1000;
   started = true;
   tick();
@@ -52,10 +62,18 @@ function stop() {
 self.onmessage = (event: MessageEvent<WorkerRequest>) => {
   const data = event.data;
   if (data.type === 'start') {
-    start(data.bpm);
+    start(data.bpm, data.beatsPerBar, data.subdivisions);
   } else if (data.type === 'stop') {
     stop();
   } else if (data.type === 'setBpm') {
     if (Number.isFinite(data.bpm) && data.bpm > 0) bpm = data.bpm;
+  } else if (data.type === 'setTimeSignature') {
+    if (Number.isFinite(data.beatsPerBar) && data.beatsPerBar > 0) {
+      beatsPerBar = data.beatsPerBar;
+      currentBeat = currentBeat % beatsPerBar;
+    }
+    if (data.subdivisions !== undefined && Number.isFinite(data.subdivisions) && data.subdivisions > 0) {
+      subdivisions = data.subdivisions;
+    }
   }
 };

@@ -1,12 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  DEFAULT_TIME_SIGNATURE,
+  TIME_SIGNATURE_CONFIG,
+  type TimeSignature,
+} from '@/lib/tempo';
 import MetronomeWorker from '@/worker/metronome.worker?worker';
 import type { WorkerRequest, WorkerResponse } from '@/worker/protocol';
 
-export type BeatEvent = { beat: number; leadMs: number };
+export type BeatEvent = { beat: number; bar: number; leadMs: number };
 
 export function useMetronome(onTick: (event: BeatEvent) => void) {
   const [isPlaying, setIsPlaying] = useState(false);
   const [bpm, setBpm] = useState(120);
+  const [timeSignature, setTimeSignature] = useState<TimeSignature>(DEFAULT_TIME_SIGNATURE);
 
   const workerRef = useRef<Worker | null>(null);
   const onTickRef = useRef(onTick);
@@ -19,7 +25,7 @@ export function useMetronome(onTick: (event: BeatEvent) => void) {
     worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
       const data = event.data;
       if (data.type === 'tick') {
-        onTickRef.current({ beat: data.beat, leadMs: data.leadMs });
+        onTickRef.current({ beat: data.beat, bar: data.bar ?? 0, leadMs: data.leadMs });
       } else if (data.type === 'stopped') {
         setIsPlaying(false);
       } else if (data.type === 'started') {
@@ -38,7 +44,11 @@ export function useMetronome(onTick: (event: BeatEvent) => void) {
     workerRef.current?.postMessage(message);
   }, []);
 
-  const start = useCallback(() => post({ type: 'start', bpm }), [post, bpm]);
+  const start = useCallback(() => {
+    const { beatsPerBar, subdivisions } = TIME_SIGNATURE_CONFIG[timeSignature];
+    post({ type: 'start', bpm, beatsPerBar, subdivisions });
+  }, [post, bpm, timeSignature]);
+
   const stop = useCallback(() => post({ type: 'stop' }), [post]);
   const changeBpm = useCallback(
     (newBpm: number) => {
@@ -48,5 +58,14 @@ export function useMetronome(onTick: (event: BeatEvent) => void) {
     [post]
   );
 
-  return { isPlaying, bpm, start, stop, changeBpm };
+  const changeTimeSignature = useCallback(
+    (next: TimeSignature) => {
+      setTimeSignature(next);
+      const { beatsPerBar, subdivisions } = TIME_SIGNATURE_CONFIG[next];
+      post({ type: 'setTimeSignature', beatsPerBar, subdivisions });
+    },
+    [post]
+  );
+
+  return { isPlaying, bpm, timeSignature, start, stop, changeBpm, changeTimeSignature };
 }

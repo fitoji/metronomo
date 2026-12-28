@@ -13,13 +13,26 @@ import { restrictToParentElement } from '@dnd-kit/modifiers';
 import { Button } from '@ui-sdk/react/button';
 import { Progress, ProgressIndicator, ProgressTrack } from '@ui-sdk/react/progress';
 import { Switch, SwitchThumb } from '@ui-sdk/react/switch';
-import { Play, Square, Minus, Plus, Timer, Pause, RotateCcw, Check, BarChart3, BookOpen, Download, RefreshCw, WifiOff } from 'lucide-react';
+import { Play, Square, Minus, Plus, Timer, Pause, RotateCcw, Check, BarChart3, BookOpen, Download, RefreshCw, Volume2, VolumeX, WifiOff } from 'lucide-react';
 import BorderGlow from '@/components/BorderGlow';
 import CountUp from '@/components/CountUp';
 import { DraggableCard, freePositionCoordinates } from '@/components/DraggableCard';
 import Magnet from '@/components/Magnet';
 import ParticleRays from '@/components/ParticleRays';
 import { TempoPresets } from '@/components/TempoPresets';
+import { ShortcutsPopover } from '@/components/ShortcutsPopover';
+import {
+  BeatIndicators,
+  defaultAccentsForSignature,
+  nextBeatAccent,
+  nextGapPattern,
+  type GapPattern,
+} from '@/components/BeatIndicators';
+import {
+  DEFAULT_TOOLBAR_ORDER,
+  DraggableToolbarItem,
+  type ToolbarButtonId,
+} from '@/components/DraggableToolbarItem';
 import CometDial from '@/components/CometDial';
 
 const PracticeStatsCard = lazy(() =>
@@ -47,12 +60,94 @@ import {
   type SavePracticeSessionInput,
 } from '@/lib/practiceDb';
 import { computePracticeStats, type PracticeStatsSummary } from '@/lib/practiceStats';
-import { MAX_BPM, MIN_BPM, MÄLZEL_SCALE, PRESETS, nearestScaleIndex } from '@/lib/tempo';
+import {
+  DEFAULT_METRONOME_SOUND,
+  DEFAULT_METRONOME_VOLUME,
+  METRONOME_SOUNDS,
+  scheduleMetronomeClick,
+  type BeatAccent,
+  type MetronomeSound,
+} from '@/lib/metronomeAudio';
+import {
+  MAX_BPM,
+  MIN_BPM,
+  MÄLZEL_SCALE,
+  PRESETS,
+  TAP_TEMPO_RESET_MS,
+  TIME_SIGNATURE_CONFIG,
+  computeTapBpm,
+  nearestScaleIndex,
+  nextTimeSignature,
+  type TimeSignature,
+} from '@/lib/tempo';
 import { cn } from '@/lib/utils';
+
+const POMODORO_SOUND_STORAGE_KEY = 'metronomo:pomodoro-sound:v1';
+const METRONOME_SOUND_STORAGE_KEY = 'metronomo:sound:v1';
+const METRONOME_VOLUME_STORAGE_KEY = 'metronomo:volume:v1';
+const TOOLBAR_ORDER_STORAGE_KEY = 'metronomo:toolbar-order:v1';
+
+function readStoredPomodoroSound(): boolean {
+  try {
+    return window.localStorage.getItem(POMODORO_SOUND_STORAGE_KEY) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+function readStoredMetronomeSound(): MetronomeSound {
+  try {
+    const raw = window.localStorage.getItem(METRONOME_SOUND_STORAGE_KEY);
+    if (METRONOME_SOUNDS.some((item) => item.id === raw)) {
+      return raw as MetronomeSound;
+    }
+    return DEFAULT_METRONOME_SOUND;
+  } catch {
+    return DEFAULT_METRONOME_SOUND;
+  }
+}
+
+function readStoredMetronomeVolume(): number {
+  try {
+    const raw = window.localStorage.getItem(METRONOME_VOLUME_STORAGE_KEY);
+    if (raw === null) return DEFAULT_METRONOME_VOLUME;
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed)) return DEFAULT_METRONOME_VOLUME;
+    return Math.min(1, Math.max(0, parsed));
+  } catch {
+    return DEFAULT_METRONOME_VOLUME;
+  }
+}
+
+function readStoredToolbarOrder(): ToolbarButtonId[] {
+  try {
+    const raw = window.localStorage.getItem(TOOLBAR_ORDER_STORAGE_KEY);
+    if (!raw) return [...DEFAULT_TOOLBAR_ORDER];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [...DEFAULT_TOOLBAR_ORDER];
+    const valid = parsed.filter((id): id is ToolbarButtonId =>
+      (DEFAULT_TOOLBAR_ORDER as readonly string[]).includes(String(id))
+    );
+    const missing = DEFAULT_TOOLBAR_ORDER.filter((id) => !valid.includes(id));
+    return [...valid, ...missing];
+  } catch {
+    return [...DEFAULT_TOOLBAR_ORDER];
+  }
+}
 
 function App() {
   const [activeBeat, setActiveBeat] = useState(-1);
   const [beatPulse, setBeatPulse] = useState(0);
+  const [beatAccents, setBeatAccents] = useState<BeatAccent[]>(() =>
+    defaultAccentsForSignature('4/4')
+  );
+  const [gapPattern, setGapPattern] = useState<GapPattern>(0);
+  const [isGapActive, setIsGapActive] = useState(false);
+  const [isMuted, setIsMuted] = useState(false);
+  const [metronomeSound, setMetronomeSound] = useState<MetronomeSound>(readStoredMetronomeSound);
+  const [metronomeVolume, setMetronomeVolume] = useState<number>(readStoredMetronomeVolume);
+  const [pomodoroSoundEnabled, setPomodoroSoundEnabled] = useState<boolean>(readStoredPomodoroSound);
+  const [toolbarOrder, setToolbarOrder] = useState<ToolbarButtonId[]>(readStoredToolbarOrder);
   const [saveError, setSaveError] = useState(false);
   const [showStats, setShowStats] = useState(false);
   const [stats, setStats] = useState<PracticeStatsSummary>(() => computePracticeStats([]));
@@ -61,7 +156,21 @@ function App() {
   const [users, setUsers] = useState<string[]>(() => getStoredPracticeUsers());
   const audioCtxRef = useRef<AudioContext | null>(null);
   const playingRef = useRef(false);
-  const scheduledOscillatorsRef = useRef<Set<OscillatorNode>>(new Set());
+  const isMutedRef = useRef(false);
+  isMutedRef.current = isMuted;
+  const beatAccentsRef = useRef<BeatAccent[]>(beatAccents);
+  beatAccentsRef.current = beatAccents;
+  const gapPatternRef = useRef<GapPattern>(gapPattern);
+  gapPatternRef.current = gapPattern;
+  const metronomeSoundRef = useRef<MetronomeSound>(metronomeSound);
+  metronomeSoundRef.current = metronomeSound;
+  const metronomeVolumeRef = useRef<number>(metronomeVolume);
+  metronomeVolumeRef.current = metronomeVolume;
+  const pomodoroSoundEnabledRef = useRef(pomodoroSoundEnabled);
+  pomodoroSoundEnabledRef.current = pomodoroSoundEnabled;
+  const timeSignatureRef = useRef<TimeSignature>('4/4');
+  const tapTimestampsRef = useRef<number[]>([]);
+  const scheduledOscillatorsRef = useRef<Set<AudioScheduledSourceNode>>(new Set());
   const visualTimersRef = useRef<Set<number>>(new Set());
 
   const refreshStats = useCallback(async () => {
@@ -84,8 +193,38 @@ function App() {
     [refreshStats]
   );
 
+  const playPomodoroChime = useCallback(() => {
+    if (!pomodoroSoundEnabledRef.current) return;
+    try {
+      if (!audioCtxRef.current) {
+        audioCtxRef.current = new AudioContext();
+      }
+      const ctx = audioCtxRef.current;
+      void ctx.resume().catch(() => undefined);
+      const now = ctx.currentTime;
+      const notes = [523.25, 659.25];
+      notes.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        const startAt = now + idx * 0.16;
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.001, startAt);
+        gain.gain.exponentialRampToValueAtTime(0.18, startAt + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, startAt + 0.45);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(startAt);
+        osc.stop(startAt + 0.48);
+        osc.onended = () => gain.disconnect();
+      });
+    } catch {
+      // Ignore audio errors when AudioContext cannot start without user gesture.
+    }
+  }, []);
+
   const practice = usePracticeTimer({
     onSaveSession: saveSession,
+    onComplete: playPomodoroChime,
   });
 
   useEffect(() => {
@@ -148,7 +287,7 @@ function App() {
     visualTimersRef.current.clear();
   }, []);
 
-  const handleTick = useCallback(({ beat, leadMs }: BeatEvent) => {
+  const handleTick = useCallback(({ beat, bar, leadMs }: BeatEvent) => {
     const ctx = audioCtxRef.current;
     if (!ctx || !playingRef.current) return;
 
@@ -156,31 +295,41 @@ function App() {
     // AudioContext clock so main-thread timer jitter does not shift the pulse.
     const leadSeconds = Math.max(0, leadMs) / 1000;
     const when = ctx.currentTime + leadSeconds;
+    const gapBars = gapPatternRef.current;
+    const isGapBar = gapBars > 0 && bar % (gapBars + 1) === gapBars;
+    const accent = beatAccentsRef.current[beat] ?? (beat === 0 ? 'accent' : 'normal');
 
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.frequency.value = beat === 0 ? 1000 : 600;
-    gain.gain.setValueAtTime(0.4, when);
-    gain.gain.exponentialRampToValueAtTime(0.001, when + 0.08);
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(when);
-    osc.stop(when + 0.1);
-
-    scheduledOscillatorsRef.current.add(osc);
-    osc.onended = () => {
-      scheduledOscillatorsRef.current.delete(osc);
-      gain.disconnect();
-    };
+    if (!isMutedRef.current && !isGapBar && accent !== 'mute') {
+      const isSubdivision = timeSignatureRef.current === '12/8' && beat % 3 !== 0;
+      scheduleMetronomeClick(ctx, {
+        when,
+        beat,
+        isSubdivision,
+        accent,
+        sound: metronomeSoundRef.current,
+        volume: metronomeVolumeRef.current,
+        onNodeCreated: (node, gain) => {
+          scheduledOscillatorsRef.current.add(node);
+          node.onended = () => {
+            scheduledOscillatorsRef.current.delete(node);
+            gain.disconnect();
+          };
+        },
+      });
+    }
 
     const visualTimer = window.setTimeout(() => {
       visualTimersRef.current.delete(visualTimer);
       setActiveBeat(beat);
+      setIsGapActive(isGapBar);
       setBeatPulse((pulse) => pulse + 1);
     }, leadSeconds * 1000);
     visualTimersRef.current.add(visualTimer);
   }, []);
 
-  const { isPlaying, bpm, start, stop, changeBpm } = useMetronome(handleTick);
+  const { isPlaying, bpm, timeSignature, start, stop, changeBpm, changeTimeSignature } =
+    useMetronome(handleTick);
+  timeSignatureRef.current = timeSignature;
   const pwa = usePwa();
   useWakeLock(isPlaying || practice.status === 'running');
 
@@ -198,6 +347,7 @@ function App() {
       playingRef.current = false;
       stop();
       setActiveBeat(-1);
+      setIsGapActive(false);
       clearScheduledClicks();
       return;
     }
@@ -209,15 +359,142 @@ function App() {
     start();
   };
 
-  const stepScale = (direction: 1 | -1) => {
-    if (direction === -1) {
-      const next = [...MÄLZEL_SCALE].reverse().find((m) => m < bpm);
-      changeBpm(next ?? MIN_BPM);
-    } else {
-      const next = MÄLZEL_SCALE.find((m) => m > bpm);
-      changeBpm(next ?? MAX_BPM);
-    }
+  const handleCycleTimeSignature = () => {
+    const next = nextTimeSignature(timeSignature);
+    changeTimeSignature(next);
+    setBeatAccents(defaultAccentsForSignature(next));
+    setActiveBeat((prev) => (prev >= TIME_SIGNATURE_CONFIG[next].beatsPerBar ? -1 : prev));
   };
+
+  const handleCycleBeatAccent = (index: number) => {
+    setBeatAccents((prev) =>
+      prev.map((item, i) => (i === index ? nextBeatAccent(item) : item))
+    );
+  };
+
+  const handleCycleGapPattern = () => {
+    setGapPattern((prev) => {
+      const next = nextGapPattern(prev);
+      if (next === 0) setIsGapActive(false);
+      return next;
+    });
+  };
+
+  const handleTapTempo = useCallback(() => {
+    if (isPlaying) return;
+    const now = Date.now();
+    const prev = tapTimestampsRef.current;
+    const nextTaps =
+      prev.length > 0 && now - prev[prev.length - 1] > TAP_TEMPO_RESET_MS
+        ? [now]
+        : [...prev, now].slice(-5);
+    tapTimestampsRef.current = nextTaps;
+    const nextBpm = computeTapBpm(nextTaps);
+    if (nextBpm !== null) {
+      changeBpm(nextBpm);
+    }
+  }, [changeBpm, isPlaying]);
+
+  const toggleMute = useCallback(() => {
+    setIsMuted((muted) => {
+      const next = !muted;
+      if (next) clearScheduledClicks();
+      return next;
+    });
+  }, [clearScheduledClicks]);
+
+  const handleTogglePomodoroSound = useCallback((enabled: boolean) => {
+    setPomodoroSoundEnabled(enabled);
+    try {
+      window.localStorage.setItem(POMODORO_SOUND_STORAGE_KEY, enabled ? '1' : '0');
+    } catch {
+      // Ignore storage failures in restricted contexts.
+    }
+  }, []);
+
+  const handleChangeMetronomeSound = useCallback((sound: MetronomeSound) => {
+    setMetronomeSound(sound);
+    try {
+      window.localStorage.setItem(METRONOME_SOUND_STORAGE_KEY, sound);
+    } catch {
+      // Ignore storage failures in restricted contexts.
+    }
+  }, []);
+
+  const handleChangeMetronomeVolume = useCallback((volume: number) => {
+    const clamped = Math.min(1, Math.max(0, volume));
+    setMetronomeVolume(clamped);
+    try {
+      window.localStorage.setItem(METRONOME_VOLUME_STORAGE_KEY, String(clamped));
+    } catch {
+      // Ignore storage failures in restricted contexts.
+    }
+  }, []);
+
+  const stepScale = useCallback(
+    (direction: 1 | -1) => {
+      if (direction === -1) {
+        const next = [...MÄLZEL_SCALE].reverse().find((m) => m < bpm);
+        changeBpm(next ?? MIN_BPM);
+      } else {
+        const next = MÄLZEL_SCALE.find((m) => m > bpm);
+        changeBpm(next ?? MAX_BPM);
+      }
+    },
+    [bpm, changeBpm]
+  );
+
+  const shortcutsRef = useRef({
+    isPlaying,
+    handlePlayStop,
+    handleTapTempo,
+    toggleMute,
+    stepScale,
+  });
+  shortcutsRef.current = {
+    isPlaying,
+    handlePlayStop,
+    handleTapTempo,
+    toggleMute,
+    stepScale,
+  };
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) {
+        return;
+      }
+
+      if (event.key === ' ') {
+        if (
+          event.repeat ||
+          target?.closest('button, a, [role="button"], [role="switch"], [role="slider"], [role="checkbox"]')
+        ) {
+          return;
+        }
+        event.preventDefault();
+        shortcutsRef.current.handlePlayStop();
+      } else if (event.key === 't' || event.key === 'T') {
+        if (event.repeat) return;
+        event.preventDefault();
+        shortcutsRef.current.handleTapTempo();
+      } else if (event.key === 'm' || event.key === 'M') {
+        if (event.repeat) return;
+        event.preventDefault();
+        shortcutsRef.current.toggleMute();
+      } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        if (target?.closest('[role="slider"], button, a')) return;
+        if (shortcutsRef.current.isPlaying) return;
+        event.preventDefault();
+        shortcutsRef.current.stepScale(event.key === 'ArrowLeft' ? -1 : 1);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const layout = useCardLayout(containerRef);
@@ -227,10 +504,34 @@ function App() {
     useSensor(KeyboardSensor, { coordinateGetter: freePositionCoordinates })
   );
 
+  const toolbarSensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 8 } })
+  );
+
   const handleDragEnd = (event: DragEndEvent) => {
     const id = event.active.id as CardId;
     if (id !== 'metronome' && id !== 'pomodoro') return;
     layout.moveBy(id, event.delta);
+  };
+
+  const handleToolbarDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+    setToolbarOrder((prev) => {
+      const oldIndex = prev.indexOf(active.id as ToolbarButtonId);
+      const newIndex = prev.indexOf(over.id as ToolbarButtonId);
+      if (oldIndex === -1 || newIndex === -1) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(oldIndex, 1);
+      next.splice(newIndex, 0, moved);
+      try {
+        window.localStorage.setItem(TOOLBAR_ORDER_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage failures in restricted contexts.
+      }
+      return next;
+    });
   };
 
   const handleExportDb = useCallback(async () => {
@@ -287,7 +588,15 @@ function App() {
           sparkle={1}
           rippleStrength={1}
           pulse={beatPulse}
-          pulseStrength={activeBeat === 0 ? 1.1 : activeBeat > 0 ? 0.7 : 0}
+          pulseStrength={
+            activeBeat === 0
+              ? 1.1
+              : activeBeat > 0
+                ? timeSignature === '12/8' && activeBeat % 3 !== 0
+                  ? 0.35
+                  : 0.7
+                : 0
+          }
           intro={!shouldReduceMotion}
           length={1.05}
           rayCount={10}
@@ -321,21 +630,15 @@ function App() {
             colors={['#fbbf24', '#f59e0b', '#fde68a']}
           >
             <div className="p-8">
-          <div className="flex items-center justify-center gap-6 mb-8">
-            {[0, 1, 2, 3].map((i) => (
-              <div
-                key={i}
-                className={cn(
-                  'w-5 h-5 rounded-full transition-all duration-100',
-                  activeBeat === i
-                    ? i === 0
-                      ? 'bg-amber-400 scale-150 shadow-[0_0_20px_rgba(251,191,36,0.7)]'
-                      : 'bg-stone-300 scale-125 shadow-[0_0_12px_rgba(255,255,255,0.4)]'
-                    : 'bg-stone-800'
-                )}
-              />
-            ))}
-          </div>
+          <BeatIndicators
+            timeSignature={timeSignature}
+            activeBeat={activeBeat}
+            accents={beatAccents}
+            onCycleAccent={handleCycleBeatAccent}
+            gapPattern={gapPattern}
+            onCycleGapPattern={handleCycleGapPattern}
+            isGapActive={isGapActive}
+          />
 
           <div className="text-center mb-8">
             <div className="flex items-baseline justify-center gap-2">
@@ -347,6 +650,44 @@ function App() {
               </span>
               <span className="text-xl text-stone-500 font-medium">BPM</span>
             </div>
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+              <Button
+                onClick={handleCycleTimeSignature}
+                aria-label={`Cambiar ritmo: ${timeSignature}`}
+                data-testid="time-signature-button"
+                className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-stone-800 bg-stone-900/70 text-xs font-medium text-stone-400 hover:border-amber-400/40 hover:text-stone-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+              >
+                <span>Ritmo</span>
+                <span className="text-amber-400 font-semibold tabular-nums">{timeSignature}</span>
+              </Button>
+              <Button
+                onClick={handleTapTempo}
+                disabled={isPlaying}
+                aria-label="Tap tempo"
+                data-testid="tap-tempo-button"
+                className="inline-flex items-center px-3.5 py-1.5 rounded-full border border-stone-800 bg-stone-900/70 text-xs font-medium text-stone-300 hover:border-amber-400/40 hover:text-amber-300 transition-colors disabled:opacity-40 data-[disabled]:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+              >
+                Tap
+              </Button>
+              <Button
+                onClick={toggleMute}
+                aria-label={isMuted ? 'Activar sonido' : 'Silenciar metrónomo'}
+                aria-pressed={isMuted}
+                data-testid="mute-button"
+                className={cn(
+                  'inline-flex items-center justify-center w-8 h-8 rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60',
+                  isMuted
+                    ? 'border-red-500/40 bg-red-500/15 text-red-400 hover:bg-red-500/25'
+                    : 'border-stone-800 bg-stone-900/70 text-stone-400 hover:border-amber-400/40 hover:text-stone-200'
+                )}
+              >
+                {isMuted ? (
+                  <VolumeX className="w-3.5 h-3.5" aria-hidden="true" />
+                ) : (
+                  <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+              </Button>
+            </div>
           </div>
 
           <div className="flex items-center justify-center gap-4 mb-8">
@@ -355,7 +696,7 @@ function App() {
                 onClick={() => stepScale(-1)}
                 disabled={isPlaying || !canDecrement}
                 aria-label="Bajar tempo"
-                className="w-12 h-12 rounded-full border border-stone-700 text-stone-300 flex items-center justify-center hover:bg-stone-800 hover:border-stone-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+                className="tempo-step-btn w-12 h-12 rounded-full text-stone-300 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
               >
                 <Minus className="w-5 h-5" />
               </Button>
@@ -382,7 +723,7 @@ function App() {
                 onClick={() => stepScale(1)}
                 disabled={isPlaying || !canIncrement}
                 aria-label="Subir tempo"
-                className="w-12 h-12 rounded-full border border-stone-700 text-stone-300 flex items-center justify-center hover:bg-stone-800 hover:border-stone-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+                className="tempo-step-btn w-12 h-12 rounded-full text-stone-300 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
               >
                 <Plus className="w-5 h-5" />
               </Button>
@@ -682,80 +1023,102 @@ function App() {
         </DraggableCard>
       </DndContext>
 
-      <div className="fixed bottom-4 right-4 z-20 flex max-w-[calc(100vw-2rem)] flex-wrap items-center justify-end gap-2 pb-[env(safe-area-inset-bottom)] pr-[env(safe-area-inset-right)]">
-        {pwa.isOffline && (
-          <span
-            role="status"
-            aria-live="polite"
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-stone-700/80 bg-stone-900/85 px-3.5 py-2 text-xs font-medium text-stone-300 shadow-lg backdrop-blur-md"
-          >
-            <WifiOff className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
-            Sin conexión
-          </span>
-        )}
-
-        {pwa.needRefresh && (
-          <Magnet
-            padding={56}
-            magnetStrength={3}
-            tilt={11}
-            scale={1.06}
-          >
-            <Button
-              onClick={() => void pwa.updateServiceWorker()}
-              aria-label="Actualizar aplicación"
-              className="inline-flex min-h-11 items-center gap-2 rounded-full border border-amber-400/40 bg-amber-400/15 px-4 py-2 text-xs font-medium text-amber-200 shadow-lg backdrop-blur-md transition-colors hover:bg-amber-400/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+      <DndContext sensors={toolbarSensors} onDragEnd={handleToolbarDragEnd}>
+        <div
+          data-testid="bottom-toolbar"
+          className="fixed bottom-4 right-4 z-20 flex max-w-[calc(100vw-2rem)] flex-wrap items-center justify-end gap-2 pb-[env(safe-area-inset-bottom)] pr-[env(safe-area-inset-right)]"
+        >
+          {pwa.isOffline && (
+            <span
+              role="status"
+              aria-live="polite"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-stone-700/80 bg-stone-900/85 px-3.5 py-2 text-xs font-medium text-stone-300 shadow-lg backdrop-blur-md"
             >
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-              Actualizar
-            </Button>
-          </Magnet>
-        )}
+              <WifiOff className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+              Sin conexión
+            </span>
+          )}
 
-        {pwa.canInstall && (
-          <Magnet
-            padding={56}
-            magnetStrength={3}
-            tilt={11}
-            scale={1.06}
-          >
-            <Button
-              onClick={() => void pwa.promptInstall()}
-              aria-label="Instalar aplicación"
-              className="inline-flex min-h-11 items-center gap-2 rounded-full border border-amber-200/15 bg-stone-900/80 px-4 py-2 text-xs font-medium text-stone-200 shadow-lg backdrop-blur-md transition-colors hover:border-amber-400/35 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+          {pwa.needRefresh && (
+            <Magnet
+              padding={56}
+              magnetStrength={3}
+              tilt={11}
+              scale={1.06}
             >
-              <Download className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
-              Instalar
-            </Button>
-          </Magnet>
-        )}
+              <Button
+                onClick={() => void pwa.updateServiceWorker()}
+                aria-label="Actualizar aplicación"
+                className="inline-flex min-h-11 items-center gap-2 rounded-full border border-amber-400/40 bg-amber-400/15 px-4 py-2 text-xs font-medium text-amber-200 shadow-lg backdrop-blur-md transition-colors hover:bg-amber-400/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                Actualizar
+              </Button>
+            </Magnet>
+          )}
 
-        {layout.isDesktop && (
-          <Magnet
-            padding={56}
-            magnetStrength={3}
-            tilt={11}
-            scale={1.06}
-          >
-            <Button
-              onClick={layout.reset}
-              aria-label="Reordenar tarjetas"
-              className="inline-flex min-h-11 items-center gap-2 rounded-full border border-amber-200/15 bg-stone-900/80 px-4 py-2 text-xs font-medium text-stone-200 shadow-lg backdrop-blur-md transition-colors hover:border-amber-400/35 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
-            >
-              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              Reordenar
-            </Button>
-          </Magnet>
-        )}
-
-        <Suspense fallback={null}>
-          <SettingsDialog
-            activeUser={activeUser}
-            users={users}
-            onSelectUser={handleSelectUser}
-          />
-        </Suspense>
-      </div>
+          {toolbarOrder.map((itemId) => {
+            if (itemId === 'install') {
+              if (!pwa.canInstall) return null;
+              return (
+                <DraggableToolbarItem key="install" id="install">
+                  <Magnet padding={56} magnetStrength={3} tilt={11} scale={1.06}>
+                    <Button
+                      onClick={() => void pwa.promptInstall()}
+                      aria-label="Instalar aplicación"
+                      className="inline-flex min-h-11 items-center gap-2 rounded-full border border-amber-200/15 bg-stone-900/80 px-4 py-2 text-xs font-medium text-stone-200 shadow-lg backdrop-blur-md transition-colors hover:border-amber-400/35 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+                    >
+                      <Download className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+                      Instalar
+                    </Button>
+                  </Magnet>
+                </DraggableToolbarItem>
+              );
+            }
+            if (itemId === 'reorder') {
+              if (!layout.isDesktop) return null;
+              return (
+                <DraggableToolbarItem key="reorder" id="reorder">
+                  <Magnet padding={56} magnetStrength={3} tilt={11} scale={1.06}>
+                    <Button
+                      onClick={layout.reset}
+                      aria-label="Reordenar tarjetas"
+                      className="inline-flex min-h-11 items-center gap-2 rounded-full border border-amber-200/15 bg-stone-900/80 px-4 py-2 text-xs font-medium text-stone-200 shadow-lg backdrop-blur-md transition-colors hover:border-amber-400/35 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                      Reordenar
+                    </Button>
+                  </Magnet>
+                </DraggableToolbarItem>
+              );
+            }
+            if (itemId === 'shortcuts') {
+              return (
+                <DraggableToolbarItem key="shortcuts" id="shortcuts">
+                  <ShortcutsPopover />
+                </DraggableToolbarItem>
+              );
+            }
+            return (
+              <DraggableToolbarItem key="settings" id="settings">
+                <Suspense fallback={null}>
+                  <SettingsDialog
+                    activeUser={activeUser}
+                    users={users}
+                    onSelectUser={handleSelectUser}
+                    pomodoroSoundEnabled={pomodoroSoundEnabled}
+                    onTogglePomodoroSound={handleTogglePomodoroSound}
+                    metronomeSound={metronomeSound}
+                    onChangeMetronomeSound={handleChangeMetronomeSound}
+                    metronomeVolume={metronomeVolume}
+                    onChangeMetronomeVolume={handleChangeMetronomeVolume}
+                  />
+                </Suspense>
+              </DraggableToolbarItem>
+            );
+          })}
+        </div>
+      </DndContext>
     </main>
   );
 }

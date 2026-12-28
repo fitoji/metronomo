@@ -120,10 +120,19 @@ test('an agent can find and use every control', async () => {
   const labels = components.map((entry) => entry.label);
   console.log('SNAPSHOT_COMPONENTS', JSON.stringify(components));
   for (const label of [
+    'Pulso 1: acento',
+    'Pulso 2: normal',
+    'Pulso 3: normal',
+    'Pulso 4: normal',
+    'Gap trainer: desactivado',
     'Bajar tempo',
     'Subir tempo',
+    'Cambiar ritmo: 4/4',
+    'Tap tempo',
+    'Silenciar metrónomo',
     'Iniciar metrónomo',
     'Iniciar tiempo de práctica',
+    'Atajos de teclado',
     'Tempos de práctica',
     'Largo 50 BPM',
     'Adagio 76 BPM',
@@ -413,4 +422,331 @@ test('draggable cards move with keyboard, reset with Home/Reordenar, and hide ha
     expect(screen.queryByRole('button', { name: 'Mover metrónomo' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Reordenar tarjetas' })).toBeNull();
   });
+});
+
+test('rhythm button defaults to 4/4 and cycles through 3/4, 2/4, 12/8 and back to 4/4', async () => {
+  const user = userEvent.setup();
+  render(<App />);
+
+  const getBeatCount = () =>
+    screen.getByTestId('beat-indicators').querySelectorAll('[data-beat]').length;
+
+  expect(screen.getByRole('button', { name: 'Cambiar ritmo: 4/4' })).toBeTruthy();
+  expect(getBeatCount()).toBe(4);
+
+  await user.click(screen.getByRole('button', { name: 'Cambiar ritmo: 4/4' }));
+  expect(screen.getByRole('button', { name: 'Cambiar ritmo: 3/4' })).toBeTruthy();
+  expect(getBeatCount()).toBe(3);
+
+  await user.click(screen.getByRole('button', { name: 'Cambiar ritmo: 3/4' }));
+  expect(screen.getByRole('button', { name: 'Cambiar ritmo: 2/4' })).toBeTruthy();
+  expect(getBeatCount()).toBe(2);
+
+  await user.click(screen.getByRole('button', { name: 'Cambiar ritmo: 2/4' }));
+  expect(screen.getByRole('button', { name: 'Cambiar ritmo: 12/8' })).toBeTruthy();
+  expect(getBeatCount()).toBe(12);
+
+  await user.click(screen.getByRole('button', { name: 'Cambiar ritmo: 12/8' }));
+  expect(screen.getByRole('button', { name: 'Cambiar ritmo: 4/4' })).toBeTruthy();
+  expect(getBeatCount()).toBe(4);
+
+  const worker = workerMock.instances[0];
+  expect(worker.posted).toEqual([
+    { type: 'setTimeSignature', beatsPerBar: 3, subdivisions: 1 },
+    { type: 'setTimeSignature', beatsPerBar: 2, subdivisions: 1 },
+    { type: 'setTimeSignature', beatsPerBar: 12, subdivisions: 3 },
+    { type: 'setTimeSignature', beatsPerBar: 4, subdivisions: 1 },
+  ]);
+});
+
+test('tap tempo calculates BPM from taps and resets after pause', async () => {
+  const user = userEvent.setup();
+  let now = 10_000;
+  const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now);
+
+  try {
+    render(<App />);
+    const tapBtn = screen.getByRole('button', { name: 'Tap tempo' });
+    const dial = screen.getByRole('slider', { name: 'Tempo en BPM' });
+    expect(dial.getAttribute('aria-valuetext')).toBe('120 BPM');
+
+    await user.click(tapBtn);
+    now += 600;
+    await user.click(tapBtn);
+    now += 600;
+    await user.click(tapBtn);
+
+    await waitFor(() => expect(dial.getAttribute('aria-valuetext')).toBe('100 BPM'));
+
+    // Pause > 2s resets tap sequence; single tap should not change BPM
+    now += 2500;
+    await user.click(tapBtn);
+    expect(dial.getAttribute('aria-valuetext')).toBe('100 BPM');
+
+    now += 500;
+    await user.click(tapBtn);
+    await waitFor(() => expect(dial.getAttribute('aria-valuetext')).toBe('120 BPM'));
+  } finally {
+    nowSpy.mockRestore();
+  }
+});
+
+test('global keyboard shortcuts control play/stop, tempo, mute, and ignore text inputs', async () => {
+  const user = userEvent.setup();
+  render(<App />);
+
+  const dial = screen.getByRole('slider', { name: 'Tempo en BPM' });
+  expect(dial.getAttribute('aria-valuetext')).toBe('120 BPM');
+
+  fireEvent.keyDown(window, { key: 'ArrowLeft' });
+  await waitFor(() => expect(dial.getAttribute('aria-valuetext')).toBe('116 BPM'));
+
+  fireEvent.keyDown(window, { key: 'ArrowRight' });
+  await waitFor(() => expect(dial.getAttribute('aria-valuetext')).toBe('120 BPM'));
+
+  fireEvent.keyDown(window, { key: 'm' });
+  expect(screen.getByRole('button', { name: 'Activar sonido' })).toBeTruthy();
+
+  fireEvent.keyDown(window, { key: 'm' });
+  expect(screen.getByRole('button', { name: 'Silenciar metrónomo' })).toBeTruthy();
+
+  fireEvent.keyDown(window, { key: ' ' });
+  expect(screen.getByRole('button', { name: 'Detener metrónomo' })).toBeTruthy();
+
+  fireEvent.keyDown(window, { key: ' ' });
+  expect(screen.getByRole('button', { name: 'Iniciar metrónomo' })).toBeTruthy();
+
+  // Shortcuts inside study topic input should not trigger metronome actions
+  const topicInput = screen.getByLabelText('¿Qué estás estudiando?');
+  await user.click(topicInput);
+  fireEvent.keyDown(topicInput, { key: ' ' });
+  expect(screen.getByRole('button', { name: 'Iniciar metrónomo' })).toBeTruthy();
+});
+
+test('pomodoro completion sound preference can be toggled in settings', async () => {
+  const user = userEvent.setup();
+  render(<App />);
+
+  await user.click(await screen.findByRole('button', { name: 'Configuración' }));
+  const soundSwitch = await screen.findByRole('switch', {
+    name: 'Sonido al finalizar pomodoro',
+  });
+  expect(soundSwitch.getAttribute('aria-checked')).toBe('true');
+
+  await user.click(soundSwitch);
+  expect(soundSwitch.getAttribute('aria-checked')).toBe('false');
+  expect(window.localStorage.getItem('metronomo:pomodoro-sound:v1')).toBe('0');
+});
+
+test('shortcuts button opens card with keyboard shortcut info', async () => {
+  const user = userEvent.setup();
+  render(<App />);
+
+  const trigger = screen.getByRole('button', { name: 'Atajos de teclado' });
+  await user.click(trigger);
+
+  expect(await screen.findByText('Iniciar / detener metrónomo')).toBeTruthy();
+  expect(screen.getByText('Espacio')).toBeTruthy();
+  expect(screen.getByText('Tap tempo')).toBeTruthy();
+  expect(screen.getByText('Silenciar / activar sonido')).toBeTruthy();
+
+  await user.click(screen.getByRole('button', { name: 'Cerrar atajos' }));
+  await waitFor(() => {
+    expect(screen.queryByText('Iniciar / detener metrónomo')).toBeNull();
+  });
+});
+
+test('metronome timbre and volume can be configured in settings and persist', async () => {
+  const user = userEvent.setup();
+  render(<App />);
+
+  await user.click(await screen.findByRole('button', { name: 'Configuración' }));
+
+  const woodToggle = await screen.findByRole('button', { name: 'Madera' });
+  const hihatToggle = screen.getByRole('button', { name: 'Hi-Hat' });
+  const classicToggle = screen.getByRole('button', { name: 'Clásico' });
+
+  expect(classicToggle.getAttribute('aria-pressed')).toBe('true');
+  await user.click(woodToggle);
+  expect(woodToggle.getAttribute('aria-pressed')).toBe('true');
+  expect(window.localStorage.getItem('metronomo:sound:v1')).toBe('woodblock');
+
+  await user.click(hihatToggle);
+  expect(hihatToggle.getAttribute('aria-pressed')).toBe('true');
+  expect(window.localStorage.getItem('metronomo:sound:v1')).toBe('hihat');
+
+  const volumeSlider = screen.getByRole('slider', { name: 'Volumen del metrónomo' });
+  expect(screen.getByTestId('metronome-volume-value').textContent).toBe('80%');
+
+  volumeSlider.focus();
+  await user.keyboard('{ArrowLeft}');
+  await waitFor(() => {
+    expect(screen.getByTestId('metronome-volume-value').textContent).toBe('75%');
+  });
+  expect(window.localStorage.getItem('metronomo:volume:v1')).toBe('0.75');
+});
+
+test('beat indicators cycle accents and Gap Trainer mutes silent bars visually', async () => {
+  const user = userEvent.setup();
+  render(<App />);
+
+  const beat1 = screen.getByRole('button', { name: 'Pulso 1: acento' });
+  expect(beat1.getAttribute('data-accent')).toBe('accent');
+
+  await user.click(beat1);
+  expect(screen.getByRole('button', { name: 'Pulso 1: normal' }).getAttribute('data-accent')).toBe(
+    'normal'
+  );
+
+  await user.click(screen.getByRole('button', { name: 'Pulso 1: normal' }));
+  expect(
+    screen.getByRole('button', { name: 'Pulso 1: silencio' }).getAttribute('data-accent')
+  ).toBe('mute');
+
+  await user.click(screen.getByRole('button', { name: 'Pulso 1: silencio' }));
+  expect(screen.getByRole('button', { name: 'Pulso 1: acento' }).getAttribute('data-accent')).toBe(
+    'accent'
+  );
+
+  const gapBtn = screen.getByTestId('gap-trainer-button');
+  expect(gapBtn.getAttribute('aria-label')).toBe('Gap trainer: desactivado');
+
+  await user.click(gapBtn);
+  expect(gapBtn.getAttribute('aria-label')).toBe('Gap trainer: 3+1');
+  await user.click(gapBtn);
+  expect(gapBtn.getAttribute('aria-label')).toBe('Gap trainer: 2+1');
+  await user.click(gapBtn);
+  expect(gapBtn.getAttribute('aria-label')).toBe('Gap trainer: 1+1');
+
+  await user.click(screen.getByRole('button', { name: 'Iniciar metrónomo' }));
+  const worker = workerMock.instances[0];
+  worker.onmessage?.({ data: { type: 'tick', beat: 0, bar: 1, leadMs: 0 } });
+
+  await waitFor(() => {
+    expect(gapBtn.textContent).toContain('Silencio');
+  });
+
+  await user.click(screen.getByRole('button', { name: 'Detener metrónomo' }));
+});
+
+test('bottom toolbar buttons can be dragged to reorder and persist order', async () => {
+  const OriginalPointerEvent = globalThis.PointerEvent;
+  if (!OriginalPointerEvent) {
+    globalThis.PointerEvent = class PointerEvent extends MouseEvent {
+      pointerId: number;
+      isPrimary: boolean;
+      constructor(type: string, params: PointerEventInit = {}) {
+        super(type, params);
+        this.pointerId = params.pointerId ?? 1;
+        this.isPrimary = params.isPrimary ?? true;
+      }
+    } as unknown as typeof PointerEvent;
+  }
+
+  try {
+    const { unmount } = render(<App />);
+
+    const getOrder = () =>
+      Array.from(screen.getByTestId('bottom-toolbar').querySelectorAll('[data-testid^="toolbar-item-"]')).map((el) =>
+        el.getAttribute('data-testid')
+      );
+
+    expect(getOrder()).toEqual([
+      'toolbar-item-reorder',
+      'toolbar-item-shortcuts',
+      'toolbar-item-settings',
+    ]);
+
+    const reorderItem = screen.getByTestId('toolbar-item-reorder');
+    const settingsItem = screen.getByTestId('toolbar-item-settings');
+
+    vi.spyOn(reorderItem, 'getBoundingClientRect').mockReturnValue({
+      width: 100,
+      height: 44,
+      top: 700,
+      left: 600,
+      right: 700,
+      bottom: 744,
+      x: 600,
+      y: 700,
+      toJSON: () => {},
+    });
+    vi.spyOn(settingsItem, 'getBoundingClientRect').mockReturnValue({
+      width: 100,
+      height: 44,
+      top: 700,
+      left: 820,
+      right: 920,
+      bottom: 744,
+      x: 820,
+      y: 700,
+      toJSON: () => {},
+    });
+
+    fireEvent(
+      reorderItem,
+      new PointerEvent('pointerdown', {
+        bubbles: true,
+        cancelable: true,
+        button: 0,
+        clientX: 650,
+        clientY: 722,
+        isPrimary: true,
+      })
+    );
+    fireEvent(
+      document,
+      new PointerEvent('pointermove', {
+        bubbles: true,
+        cancelable: true,
+        clientX: 660,
+        clientY: 722,
+        isPrimary: true,
+      })
+    );
+    fireEvent(
+      document,
+      new PointerEvent('pointermove', {
+        bubbles: true,
+        cancelable: true,
+        clientX: 870,
+        clientY: 722,
+        isPrimary: true,
+      })
+    );
+    fireEvent(
+      document,
+      new PointerEvent('pointerup', {
+        bubbles: true,
+        cancelable: true,
+        clientX: 870,
+        clientY: 722,
+        isPrimary: true,
+      })
+    );
+
+    await waitFor(() => {
+      expect(getOrder()).toEqual([
+        'toolbar-item-shortcuts',
+        'toolbar-item-settings',
+        'toolbar-item-reorder',
+      ]);
+    });
+
+    expect(window.localStorage.getItem('metronomo:toolbar-order:v1')).toBe(
+      JSON.stringify(['install', 'shortcuts', 'settings', 'reorder'])
+    );
+
+    unmount();
+    render(<App />);
+    expect(getOrder()).toEqual([
+      'toolbar-item-shortcuts',
+      'toolbar-item-settings',
+      'toolbar-item-reorder',
+    ]);
+  } finally {
+    if (!OriginalPointerEvent) {
+      delete (globalThis as { PointerEvent?: typeof PointerEvent }).PointerEvent;
+    }
+  }
 });

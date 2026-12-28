@@ -1,9 +1,10 @@
 export type WorkerRequest =
-  | { type: 'start'; bpm: number }
+  | { type: 'start'; bpm: number; beatsPerBar?: number; subdivisions?: number }
   | { type: 'stop' }
-  | { type: 'setBpm'; bpm: number };
+  | { type: 'setBpm'; bpm: number }
+  | { type: 'setTimeSignature'; beatsPerBar: number; subdivisions?: number };
 
 export type WorkerResponse =
-  | { type: 'tick'; beat: number; leadMs: number }
+  | { type: 'tick'; beat: number; bar: number; leadMs: number }
   | { type: 'started' }
   | { type: 'stopped' };

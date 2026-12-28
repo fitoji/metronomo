@@ -13,6 +13,10 @@
 }
 
 @layer base {
+  :root {
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  }
+
   html {
     color-scheme: dark;
     background-color: var(--color-warm-obsidian);
@@ -28,5 +32,72 @@
   input,
   textarea {
     caret-color: var(--color-stage-gold);
+  }
+}
+
+.tempo-step-btn {
+  background-color: #211d1a;
+  background-image: linear-gradient(
+    180deg,
+    rgba(253, 230, 138, 0.07) 0%,
+    rgba(255, 255, 255, 0) 52%,
+    rgba(0, 0, 0, 0.28) 100%
+  );
+  border: 1px solid rgba(120, 113, 108, 0.36);
+  box-shadow:
+    inset 0 1px 0 rgba(253, 230, 138, 0.14),
+    inset 0 -1px 1px rgba(0, 0, 0, 0.55),
+    0 3px 0 0 #090807,
+    0 8px 16px -4px rgba(0, 0, 0, 0.72);
+  transition:
+    transform 150ms var(--ease-out),
+    box-shadow 150ms var(--ease-out),
+    background-color 150ms var(--ease-out),
+    border-color 150ms var(--ease-out),
+    color 150ms var(--ease-out);
+  will-change: transform;
+}
+
+.tempo-step-btn:hover:not(:disabled) {
+  background-color: #2a2521;
+  border-color: rgba(251, 191, 36, 0.3);
+  color: #f5f5f4;
+  box-shadow:
+    inset 0 1px 0 rgba(253, 230, 138, 0.22),
+    inset 0 -1px 1px rgba(0, 0, 0, 0.55),
+    0 3px 0 0 #090807,
+    0 10px 20px -4px rgba(0, 0, 0, 0.78),
+    0 0 14px -2px rgba(251, 191, 36, 0.12);
+}
+
+.tempo-step-btn:active:not(:disabled),
+.tempo-step-btn[data-pressed]:not(:disabled) {
+  transform: translateY(2.5px) scale(0.955);
+  background-color: #171412;
+  border-color: rgba(251, 191, 36, 0.38);
+  color: var(--color-stage-gold-soft);
+  box-shadow:
+    inset 0 2px 4px rgba(0, 0, 0, 0.7),
+    inset 0 0 0 1px rgba(251, 191, 36, 0.08),
+    0 0.5px 0 0 #090807,
+    0 2px 4px -1px rgba(0, 0, 0, 0.65);
+}
+
+.tempo-step-btn:disabled {
+  opacity: 0.32;
+  cursor: not-allowed;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.04),
+    0 1px 0 0 #090807;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tempo-step-btn {
+    transition: none;
+  }
+
+  .tempo-step-btn:active:not(:disabled),
+  .tempo-step-btn[data-pressed]:not(:disabled) {
+    transform: none;
   }
 }

@@ -24,3 +24,36 @@ export function nearestScaleIndex(value: number): number {
   }
   return best;
 }
+
+export const TIME_SIGNATURES = ['4/4', '3/4', '2/4', '12/8'] as const;
+export type TimeSignature = (typeof TIME_SIGNATURES)[number];
+export const DEFAULT_TIME_SIGNATURE: TimeSignature = '4/4';
+
+export const TIME_SIGNATURE_CONFIG: Record<
+  TimeSignature,
+  { beatsPerBar: number; subdivisions: number }
+> = {
+  '2/4': { beatsPerBar: 2, subdivisions: 1 },
+  '3/4': { beatsPerBar: 3, subdivisions: 1 },
+  '4/4': { beatsPerBar: 4, subdivisions: 1 },
+  '12/8': { beatsPerBar: 12, subdivisions: 3 },
+};
+
+export function nextTimeSignature(current: TimeSignature): TimeSignature {
+  const index = TIME_SIGNATURES.indexOf(current);
+  return TIME_SIGNATURES[(index + 1) % TIME_SIGNATURES.length];
+}
+
+export const TAP_TEMPO_RESET_MS = 2000;
+
+export function computeTapBpm(timestamps: number[]): number | null {
+  if (timestamps.length < 2) return null;
+  let totalInterval = 0;
+  for (let i = 1; i < timestamps.length; i++) {
+    totalInterval += timestamps[i] - timestamps[i - 1];
+  }
+  const averageMs = totalInterval / (timestamps.length - 1);
+  if (averageMs <= 0) return null;
+  const rawBpm = Math.min(MAX_BPM, Math.max(MIN_BPM, Math.round(60000 / averageMs)));
+  return MÄLZEL_SCALE[nearestScaleIndex(rawBpm)];
+}

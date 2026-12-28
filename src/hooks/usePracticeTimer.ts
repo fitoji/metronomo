@@ -12,6 +12,7 @@ export type PracticeStatus = 'idle' | 'running' | 'paused';
 export interface UsePracticeTimerOptions {
   initialSummary?: PracticeSummary;
   onSaveSession?: (session: SavePracticeSessionInput) => Promise<number | void> | number | void;
+  onComplete?: () => void;
 }
 
 export function formatDuration(totalSeconds: number): string {
@@ -51,6 +52,8 @@ export function usePracticeTimer(options: UsePracticeTimerOptions = {}) {
 
   const onSaveSessionRef = useRef(options.onSaveSession);
   onSaveSessionRef.current = options.onSaveSession;
+  const onCompleteRef = useRef(options.onComplete);
+  onCompleteRef.current = options.onComplete;
 
   const hydrateSummary = useCallback((summary: PracticeSummary) => {
     setBaseSummary(summary);
@@ -123,6 +126,7 @@ export function usePracticeTimer(options: UsePracticeTimerOptions = {}) {
       setSessionPomodoros(nextPomodoros);
       setStatus('idle');
 
+      onCompleteRef.current?.();
       void persistCurrentSession(completedAt, completedElapsedMs, nextPomodoros);
     };
 
