@@ -3,6 +3,7 @@ import { Button } from '@ui-sdk/react/button';
 import { BarChart3, CalendarDays, Clock, Download, Flame, Upload } from 'lucide-react';
 import BorderGlow from '@/components/BorderGlow';
 import Magnet from '@/components/Magnet';
+import { InvalidPracticeBackupError } from '@/lib/practiceDb';
 import { formatDuration } from '@/hooks/usePracticeTimer';
 import { formatStartTime, type PracticeStatsSummary } from '@/lib/practiceStats';
 
@@ -52,8 +53,14 @@ export function PracticeStatsCard({
             ? 'Sin sesiones nuevas (ya estaban cargadas).'
             : `Importadas ${inserted} sesión${inserted === 1 ? '' : 'es'} nueva${inserted === 1 ? '' : 's'}.`,
       });
-    } catch {
-      setDbNotice({ text: 'Archivo inválido. Usa un respaldo exportado aquí.', isError: true });
+    } catch (error) {
+      setDbNotice({
+        text:
+          error instanceof InvalidPracticeBackupError
+            ? 'Archivo inválido. Usa un respaldo exportado aquí.'
+            : 'No se pudo guardar en la base de datos local.',
+        isError: true,
+      });
     } finally {
       setBusy(false);
     }
@@ -222,6 +229,10 @@ export function PracticeStatsCard({
           {dbNotice.text}
         </p>
       )}
+
+      <footer className="mt-4 pt-3 border-t border-stone-800/60 text-center text-[11px] tabular-nums text-stone-500">
+        Metrónomo v{__APP_VERSION__}
+      </footer>
       </div>
     </BorderGlow>
   );

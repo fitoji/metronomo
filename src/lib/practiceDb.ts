@@ -272,10 +272,17 @@ export async function exportPracticeData(): Promise<PracticeBackupPayload> {
   };
 }
 
+export class InvalidPracticeBackupError extends Error {
+  constructor(message = 'Archivo de base de datos inválido') {
+    super(message);
+    this.name = 'InvalidPracticeBackupError';
+  }
+}
+
 export async function importPracticeData(raw: string): Promise<number> {
   const sessions = parsePracticeBackup(raw);
   if (!sessions) {
-    throw new Error('Archivo de base de datos inválido');
+    throw new InvalidPracticeBackupError();
   }
 
   const db = await getDb();
@@ -293,12 +300,11 @@ export async function importPracticeData(raw: string): Promise<number> {
   );
 
   let inserted = 0;
-  const insertStmt = await db.prepare(
-    `INSERT INTO practice_sessions (user_name, study_topic, started_at, ended_at, total_seconds, pomodoros)
-     VALUES (?, ?, ?, ?, ?, ?)`
-  );
-
-  await db.transaction(async () => {
+  const runImport = db.transactionAsync(async (tx) => {
+    const insertStmt = await tx.prepare(
+      `INSERT INTO practice_sessions (user_name, study_topic, started_at, ended_at, total_seconds, pomodoros)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    );
     for (const s of sessions) {
       const key = `${s.started_at}|${s.ended_at}|${s.total_seconds}|${s.pomodoros}`;
       if (existingKeys.has(key)) continue;
@@ -314,6 +320,7 @@ export async function importPracticeData(raw: string): Promise<number> {
       inserted += 1;
     }
   });
+  await runImport();
 
   return inserted;
 }

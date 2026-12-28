@@ -44,6 +44,33 @@ describe('parsePracticeBackup', () => {
     ]);
   });
 
+  test('parses exported user backup with study_topic and user field', () => {
+    const raw = JSON.stringify({
+      v: 1,
+      user: 'Fito',
+      exportedAt: '2026-12-28T11:27:15.641Z',
+      sessions: [
+        {
+          started_at: '2026-12-27T22:52:45.029Z',
+          ended_at: '2026-12-27T23:17:45.029Z',
+          total_seconds: 1500,
+          pomodoros: 1,
+          study_topic: 'progresiones tango 01',
+        },
+      ],
+    });
+
+    expect(parsePracticeBackup(raw)).toEqual([
+      {
+        started_at: '2026-12-27T22:52:45.029Z',
+        ended_at: '2026-12-27T23:17:45.029Z',
+        total_seconds: 1500,
+        pomodoros: 1,
+        study_topic: 'progresiones tango 01',
+      },
+    ]);
+  });
+
   test('returns null on invalid JSON or wrong version', () => {
     expect(parsePracticeBackup('{bad')).toBeNull();
     expect(parsePracticeBackup(JSON.stringify({ v: 2, sessions: [] }))).toBeNull();

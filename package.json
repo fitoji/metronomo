@@ -1,7 +1,7 @@
 {
   "name": "vite-react-typescript-starter",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,7 +9,11 @@
     "lint": "eslint .",
     "test": "vitest run",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit -p tsconfig.app.json"
+    "typecheck": "tsc --noEmit -p tsconfig.app.json",
+    "version:auto": "node scripts/bump-version.mjs",
+    "version:feat": "node scripts/bump-version.mjs --type feat",
+    "version:fix": "node scripts/bump-version.mjs --type fix",
+    "version:major": "node scripts/bump-version.mjs --type major"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
@@ -43,6 +47,8 @@
     "typescript": "^5.5.3",
     "typescript-eslint": "^8.3.0",
     "vite": "^8.4.6",
-    "vitest": "^5.1.2"
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^5.1.2",
+    "workbox-window": "^7.4.1"
   }
 }

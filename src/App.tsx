@@ -13,7 +13,7 @@ import { restrictToParentElement } from '@dnd-kit/modifiers';
 import { Button } from '@ui-sdk/react/button';
 import { Progress, ProgressIndicator, ProgressTrack } from '@ui-sdk/react/progress';
 import { Switch, SwitchThumb } from '@ui-sdk/react/switch';
-import { Play, Square, Minus, Plus, Timer, Pause, RotateCcw, Check, BarChart3, BookOpen } from 'lucide-react';
+import { Play, Square, Minus, Plus, Timer, Pause, RotateCcw, Check, BarChart3, BookOpen, Download, RefreshCw, WifiOff } from 'lucide-react';
 import BorderGlow from '@/components/BorderGlow';
 import CountUp from '@/components/CountUp';
 import { DraggableCard, freePositionCoordinates } from '@/components/DraggableCard';
@@ -30,12 +30,9 @@ const SettingsDialog = lazy(() =>
 );
 import { useCardLayout } from '@/hooks/useCardLayout';
 import { useMetronome, type BeatEvent } from '@/hooks/useMetronome';
-import {
-  formatDuration,
-  POMODORO_LONG_MINUTES,
-  POMODORO_MINUTES,
-  usePracticeTimer,
-} from '@/hooks/usePracticeTimer';
+import { usePracticeTimer, formatDuration, POMODORO_LONG_MINUTES, POMODORO_MINUTES } from '@/hooks/usePracticeTimer';
+import { usePwa } from '@/hooks/usePwa';
+import { useWakeLock } from '@/hooks/useWakeLock';
 import type { CardId } from '@/lib/layout';
 import {
   exportPracticeData,
@@ -184,6 +181,8 @@ function App() {
   }, []);
 
   const { isPlaying, bpm, start, stop, changeBpm } = useMetronome(handleTick);
+  const pwa = usePwa();
+  useWakeLock(isPlaying || practice.status === 'running');
 
   useEffect(() => {
     return () => {
@@ -683,7 +682,54 @@ function App() {
         </DraggableCard>
       </DndContext>
 
-      <div className="fixed bottom-4 right-4 z-20 flex items-center gap-2">
+      <div className="fixed bottom-4 right-4 z-20 flex max-w-[calc(100vw-2rem)] flex-wrap items-center justify-end gap-2 pb-[env(safe-area-inset-bottom)] pr-[env(safe-area-inset-right)]">
+        {pwa.isOffline && (
+          <span
+            role="status"
+            aria-live="polite"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-stone-700/80 bg-stone-900/85 px-3.5 py-2 text-xs font-medium text-stone-300 shadow-lg backdrop-blur-md"
+          >
+            <WifiOff className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+            Sin conexión
+          </span>
+        )}
+
+        {pwa.needRefresh && (
+          <Magnet
+            padding={56}
+            magnetStrength={3}
+            tilt={11}
+            scale={1.06}
+          >
+            <Button
+              onClick={() => void pwa.updateServiceWorker()}
+              aria-label="Actualizar aplicación"
+              className="inline-flex min-h-11 items-center gap-2 rounded-full border border-amber-400/40 bg-amber-400/15 px-4 py-2 text-xs font-medium text-amber-200 shadow-lg backdrop-blur-md transition-colors hover:bg-amber-400/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              Actualizar
+            </Button>
+          </Magnet>
+        )}
+
+        {pwa.canInstall && (
+          <Magnet
+            padding={56}
+            magnetStrength={3}
+            tilt={11}
+            scale={1.06}
+          >
+            <Button
+              onClick={() => void pwa.promptInstall()}
+              aria-label="Instalar aplicación"
+              className="inline-flex min-h-11 items-center gap-2 rounded-full border border-amber-200/15 bg-stone-900/80 px-4 py-2 text-xs font-medium text-stone-200 shadow-lg backdrop-blur-md transition-colors hover:border-amber-400/35 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+            >
+              <Download className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+              Instalar
+            </Button>
+          </Magnet>
+        )}
+
         {layout.isDesktop && (
           <Magnet
             padding={56}

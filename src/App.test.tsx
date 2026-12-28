@@ -310,6 +310,7 @@ test('practice timer buttons switch between start, pause, continue and reset', a
   expect(screen.queryByTestId('practice-stats-card')).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Ver estadísticas' }));
   expect(await screen.findByTestId('practice-stats-card')).toBeTruthy();
+  expect(screen.getByText(/Metrónomo v\d+\.\d+\.\d+/)).toBeTruthy();
   await user.click(screen.getByRole('button', { name: 'Ocultar estadísticas' }));
   await waitFor(() => expect(screen.queryByTestId('practice-stats-card')).toBeNull());
 });
