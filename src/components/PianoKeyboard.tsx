@@ -7,16 +7,16 @@ interface PianoKeyboardProps {
   endNote?: number;
 }
 
-const WHITE_KEY_WIDTH = 22;
-const WHITE_KEY_HEIGHT = 86;
-const BLACK_KEY_WIDTH = 14;
-const BLACK_KEY_HEIGHT = 54;
+const WHITE_KEY_WIDTH = 14;
+const WHITE_KEY_HEIGHT = 96;
+const BLACK_KEY_WIDTH = 9;
+const BLACK_KEY_HEIGHT = 60;
 
 export function PianoKeyboard({
   pressedNotes,
   sustainedNotes,
-  startNote = 48,
-  endNote = 83,
+  startNote = 21,
+  endNote = 108,
 }: PianoKeyboardProps) {
   const sustainedSet = new Set(sustainedNotes);
   const whiteKeys: { midi: number; x: number }[] = [];
@@ -42,7 +42,7 @@ export function PianoKeyboard({
         viewBox={`0 0 ${totalWidth} ${WHITE_KEY_HEIGHT}`}
         className="w-full h-auto block select-none"
         role="img"
-        aria-label="Teclado MIDI en tiempo real"
+        aria-label={`Teclado MIDI en tiempo real (${midiNumberToNoteName(startNote)} a ${midiNumberToNoteName(endNote)})`}
       >
         {whiteKeys.map(({ midi, x }) => {
           const isPressed = midi in pressedNotes;
