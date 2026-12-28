@@ -124,6 +124,7 @@ test('an agent can find and use every control', async () => {
   for (const label of [
     'Pulso 1: acento',
     'Minimizar metrónomo',
+    'Cambiar tamaño de metrónomo',
     'Minimizar pomodoro',
     'Minimizar repertorio',
     'Pulso 2: normal',
@@ -420,7 +421,7 @@ test('draggable cards move with keyboard, reset with Home/Reordenar, and hide ha
 
   fireEvent.keyDown(metronomeHandle, { code: 'Home', key: 'Home' });
   await waitFor(() => {
-    expect(metronomeCard.style.left).toBe('300px');
+    expect(metronomeCard.style.left).toBe('306px');
     expect(metronomeCard.style.top).toBe('134px');
   });
 
@@ -803,6 +804,14 @@ test('cards can be minimized into compact widgets and expanded back', async () =
   await user.click(screen.getByRole('button', { name: 'Expandir metrónomo' }));
   expect(screen.getByTestId('draggable-card-metronome').getAttribute('data-minimized')).toBeNull();
   expect(screen.getByTestId('beat-indicators')).toBeTruthy();
+
+  // Resize metronome card width with keyboard and reset with Home
+  const resizeHandle = screen.getByRole('button', { name: 'Cambiar tamaño de metrónomo' });
+  resizeHandle.focus();
+  await user.keyboard('{ArrowRight}');
+  expect(screen.getByTestId('draggable-card-metronome').style.width).toBe('464px');
+  await user.keyboard('{Home}');
+  expect(screen.getByTestId('draggable-card-metronome').style.width).toBe('');
 
   // Minimize and expand tempo presets
   await user.click(screen.getByRole('button', { name: 'Minimizar tempos' }));

@@ -968,7 +968,7 @@ function App() {
         'relative min-h-dvh w-full overflow-x-hidden overscroll-contain bg-stone-950 text-stone-100 p-6 pb-20 selection:bg-amber-400/30',
         layout.isDesktop
           ? 'lg:h-dvh lg:overflow-hidden lg:pb-6'
-          : 'flex flex-col items-center justify-center gap-6'
+          : 'flex flex-col items-center justify-center gap-3'
       )}
     >
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
@@ -1010,6 +1010,9 @@ function App() {
           isReady={layout.isReady}
           registerRef={layout.setCardElement('metronome')}
           onResetCard={() => layout.resetCard('metronome')}
+          customWidth={layout.widths.metronome}
+          onResizeWidth={(w) => layout.setCardWidth('metronome', w)}
+          onResetWidth={() => layout.resetCardWidth('metronome')}
           minimized={minimizedCards.metronome}
           onToggleMinimize={() => toggleMinimizeCard('metronome')}
           minimizedContent={
@@ -1232,6 +1235,9 @@ function App() {
           isReady={layout.isReady}
           registerRef={layout.setCardElement('pomodoro')}
           onResetCard={() => layout.resetCard('pomodoro')}
+          customWidth={layout.widths.pomodoro}
+          onResizeWidth={(w) => layout.setCardWidth('pomodoro', w)}
+          onResetWidth={() => layout.resetCardWidth('pomodoro')}
           minimized={minimizedCards.pomodoro}
           onToggleMinimize={() => toggleMinimizeCard('pomodoro')}
           minimizedContent={
@@ -1598,6 +1604,9 @@ function App() {
           isReady={layout.isReady}
           registerRef={layout.setCardElement('repertoire')}
           onResetCard={() => layout.resetCard('repertoire')}
+          customWidth={layout.widths.repertoire}
+          onResizeWidth={(w) => layout.setCardWidth('repertoire', w)}
+          onResetWidth={() => layout.resetCardWidth('repertoire')}
           minimized={minimizedCards.repertoire}
           onToggleMinimize={() => toggleMinimizeCard('repertoire')}
           minimizedContent={

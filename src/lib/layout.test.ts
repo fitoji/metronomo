@@ -6,6 +6,7 @@ import {
   parseStoredLayout,
   readStoredLayout,
   serializeLayout,
+  snapAndAvoidOverlap,
   writeStoredLayout,
 } from '@/lib/layout';
 
@@ -112,5 +113,50 @@ describe('layout serialization and storage', () => {
       )
     ).not.toThrow();
     expect(() => clearStoredLayout(throwingStorage)).not.toThrow();
+  });
+});
+
+describe('snapAndAvoidOverlap', () => {
+  const container = { width: 1400, height: 900 };
+  const sizes = {
+    metronome: { width: 400, height: 400 },
+    pomodoro: { width: 400, height: 400 },
+    repertoire: { width: 340, height: 360 },
+  };
+  const positions = {
+    metronome: { x: 100, y: 100 },
+    pomodoro: { x: 524, y: 100 },
+    repertoire: { x: 948, y: 100 },
+  };
+
+  test('magnetically snaps near another card edge with standard gap', () => {
+    // 100 + 400 + 24 = 524; dropping at x=534 (10px away) snaps to 524, y=108 snaps to 100
+    const snapped = snapAndAvoidOverlap(
+      'pomodoro',
+      { x: 534, y: 108 },
+      positions,
+      sizes,
+      container,
+      24
+    );
+    expect(snapped).toEqual({ x: 524, y: 100 });
+  });
+
+  test('prevents overlapping by pushing to nearest non-overlapping side', () => {
+    // Dropping pomodoro right on top of metronome pushes it to the nearest free side
+    const resolved = snapAndAvoidOverlap(
+      'pomodoro',
+      { x: 200, y: 100 },
+      { ...positions, repertoire: { x: 1000, y: 100 } },
+      sizes,
+      container,
+      24
+    );
+    const overlapsMetronome =
+      resolved.x < 100 + 400 &&
+      resolved.x + 400 > 100 &&
+      resolved.y < 100 + 400 &&
+      resolved.y + 400 > 100;
+    expect(overlapsMetronome).toBe(false);
   });
 });

@@ -1,13 +1,19 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import {
+  clampCardWidth,
   clampPoint,
+  clearStoredCardWidths,
   clearStoredLayout,
   computeDefaultLayout,
   DESKTOP_BREAKPOINT_PX,
+  readStoredCardWidths,
   readStoredLayout,
+  snapAndAvoidOverlap,
+  writeStoredCardWidths,
   writeStoredLayout,
   type CardId,
   type CardLayoutMap,
+  type CardWidthsMap,
   type Point,
   type Size,
 } from '@/lib/layout';
@@ -31,8 +37,11 @@ export interface UseCardLayoutResult {
   isDesktop: boolean;
   isReady: boolean;
   positions: CardLayoutMap;
+  widths: CardWidthsMap;
   setCardElement: (id: CardId) => (node: HTMLElement | null) => void;
   moveBy: (id: CardId, delta: Point) => void;
+  setCardWidth: (id: CardId, width: number) => void;
+  resetCardWidth: (id: CardId) => void;
   resetCard: (id: CardId) => void;
   reset: () => void;
 }
@@ -41,6 +50,7 @@ const ZERO_LAYOUT: CardLayoutMap = {
   metronome: { x: 0, y: 0 },
   pomodoro: { x: 0, y: 0 },
   repertoire: { x: 0, y: 0 },
+  midi: { x: 0, y: 0 },
 };
 
 export function useCardLayout(containerRef: RefObject<HTMLDivElement | null>): UseCardLayoutResult {
@@ -48,11 +58,13 @@ export function useCardLayout(containerRef: RefObject<HTMLDivElement | null>): U
     metronome: null,
     pomodoro: null,
     repertoire: null,
+    midi: null,
   });
   const persistTimerRef = useRef<number | null>(null);
 
   const [isDesktop, setIsDesktop] = useState<boolean>(getIsDesktop);
   const [positions, setPositions] = useState<CardLayoutMap>(() => readStoredLayout() ?? ZERO_LAYOUT);
+  const [widths, setWidths] = useState<CardWidthsMap>(() => readStoredCardWidths());
   const [isReady, setIsReady] = useState<boolean>(false);
 
   const measureSizes = useCallback((): {
@@ -75,6 +87,7 @@ export function useCardLayout(containerRef: RefObject<HTMLDivElement | null>): U
         metronome: readElementSize(cardElementsRef.current.metronome),
         pomodoro: readElementSize(cardElementsRef.current.pomodoro),
         repertoire: readElementSize(cardElementsRef.current.repertoire),
+        midi: readElementSize(cardElementsRef.current.midi),
       },
     };
   }, [containerRef]);
@@ -154,12 +167,14 @@ export function useCardLayout(containerRef: RefObject<HTMLDivElement | null>): U
     (id: CardId, delta: Point) => {
       const { containerSize, cardSizes } = measureSizes();
       setPositions((prev) => {
-        const clamped = clampPoint(
+        const resolved = snapAndAvoidOverlap(
+          id,
           { x: prev[id].x + delta.x, y: prev[id].y + delta.y },
-          cardSizes[id],
+          prev,
+          cardSizes,
           containerSize
         );
-        const next = { ...prev, [id]: clamped };
+        const next = { ...prev, [id]: resolved };
         schedulePersist(next);
         return next;
       });
@@ -167,8 +182,32 @@ export function useCardLayout(containerRef: RefObject<HTMLDivElement | null>): U
     [measureSizes, schedulePersist]
   );
 
+  const setCardWidth = useCallback(
+    (id: CardId, width: number) => {
+      const { containerSize } = measureSizes();
+      const nextWidth = clampCardWidth(width, containerSize.width);
+      setWidths((prev) => {
+        const next = { ...prev, [id]: nextWidth };
+        writeStoredCardWidths(next);
+        return next;
+      });
+    },
+    [measureSizes]
+  );
+
+  const resetCardWidth = useCallback((id: CardId) => {
+    setWidths((prev) => {
+      if (prev[id] === undefined) return prev;
+      const next = { ...prev };
+      delete next[id];
+      writeStoredCardWidths(next);
+      return next;
+    });
+  }, []);
+
   const resetCard = useCallback(
     (id: CardId) => {
+      resetCardWidth(id);
       const { containerSize, cardSizes } = measureSizes();
       const defaults = computeDefaultLayout(containerSize, cardSizes);
       setPositions((prev) => {
@@ -177,7 +216,7 @@ export function useCardLayout(containerRef: RefObject<HTMLDivElement | null>): U
         return next;
       });
     },
-    [measureSizes, schedulePersist]
+    [measureSizes, resetCardWidth, schedulePersist]
   );
 
   const reset = useCallback(() => {
@@ -186,6 +225,8 @@ export function useCardLayout(containerRef: RefObject<HTMLDivElement | null>): U
       persistTimerRef.current = null;
     }
     clearStoredLayout();
+    clearStoredCardWidths();
+    setWidths({});
     const { containerSize, cardSizes } = measureSizes();
     setPositions(computeDefaultLayout(containerSize, cardSizes));
   }, [measureSizes]);
@@ -194,8 +235,11 @@ export function useCardLayout(containerRef: RefObject<HTMLDivElement | null>): U
     isDesktop,
     isReady,
     positions,
+    widths,
     setCardElement,
     moveBy,
+    setCardWidth,
+    resetCardWidth,
     resetCard,
     reset,
   };
