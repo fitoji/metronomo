@@ -8,8 +8,10 @@ import {
   DEFAULT_PRACTICE_USER,
   getActivePracticeUser,
   getStoredPracticeUsers,
+  mergeRepertoireLists,
   normalizePracticeUser,
   parsePracticeBackup,
+  parsePracticeBackupExtras,
   setActivePracticeUser,
 } from '@/lib/practiceDb';
 
@@ -92,5 +94,128 @@ describe('multi-user profile helpers', () => {
 
     setActivePracticeUser('Fito');
     expect(getStoredPracticeUsers()).toEqual([DEFAULT_PRACTICE_USER, 'Fito', 'Ana']);
+  });
+});
+
+describe('backup repertoire and daily goal extras', () => {
+  test('parses dailyGoalMinutes, activeRepertoireListId, and repertoireLists', () => {
+    const raw = JSON.stringify({
+      v: 1,
+      exportedAt: '2026-12-28T16:00:00.000Z',
+      dailyGoalMinutes: 45,
+      activeRepertoireListId: 'list-1',
+      settings: {
+        metronomeSound: 'woodblock',
+        metronomeVolume: 0.65,
+        countInEnabled: true,
+      },
+      repertoireLists: [
+        {
+          id: 'list-1',
+          name: 'Técnica',
+          items: [
+            {
+              id: 'item-1',
+              name: 'Escala Do',
+              topic: 'Escala Do',
+              bpm: 100,
+              timeSignature: '4/4',
+              done: true,
+            },
+          ],
+        },
+      ],
+      sessions: [],
+    });
+
+    expect(parsePracticeBackupExtras(raw)).toEqual({
+      dailyGoalMinutes: 45,
+      activeRepertoireListId: 'list-1',
+      settings: {
+        metronomeSound: 'woodblock',
+        metronomeVolume: 0.65,
+        countInEnabled: true,
+      },
+      repertoireLists: [
+        {
+          id: 'list-1',
+          name: 'Técnica',
+          items: [
+            {
+              id: 'item-1',
+              name: 'Escala Do',
+              topic: 'Escala Do',
+              bpm: 100,
+              timeSignature: '4/4',
+              done: true,
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  test('merges incoming repertoire lists without duplicating items', () => {
+    const existing = [
+      {
+        id: 'default',
+        name: 'General',
+        items: [
+          {
+            id: 'a',
+            name: 'Arpegio',
+            topic: 'Arpegio',
+            bpm: 80,
+            timeSignature: '4/4' as const,
+            done: false,
+          },
+        ],
+      },
+    ];
+    const incoming = [
+      {
+        id: 'default',
+        name: 'General',
+        items: [
+          {
+            id: 'a',
+            name: 'Arpegio',
+            topic: 'Arpegio',
+            bpm: 80,
+            timeSignature: '4/4' as const,
+            done: false,
+          },
+          {
+            id: 'b',
+            name: 'Estudio 1',
+            topic: 'Estudio 1',
+            bpm: 112,
+            timeSignature: '3/4' as const,
+            done: true,
+          },
+        ],
+      },
+      {
+        id: 'tech',
+        name: 'Técnica',
+        items: [],
+      },
+    ];
+
+    expect(mergeRepertoireLists(existing, incoming)).toEqual([
+      {
+        id: 'default',
+        name: 'General',
+        items: [
+          existing[0].items[0],
+          incoming[0].items[1],
+        ],
+      },
+      {
+        id: 'tech',
+        name: 'Técnica',
+        items: [],
+      },
+    ]);
   });
 });

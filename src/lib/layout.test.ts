@@ -74,6 +74,7 @@ describe('layout serialization and storage', () => {
     const cards = {
       metronome: { x: 40, y: 80 },
       pomodoro: { x: 520, y: 120 },
+      repertoire: { x: 960, y: 120 },
     };
     const serialized = serializeLayout(cards);
     expect(parseStoredLayout(serialized)).toEqual(cards);
@@ -106,7 +107,7 @@ describe('layout serialization and storage', () => {
     expect(readStoredLayout(throwingStorage)).toBeNull();
     expect(() =>
       writeStoredLayout(
-        { metronome: { x: 0, y: 0 }, pomodoro: { x: 10, y: 10 } },
+        { metronome: { x: 0, y: 0 }, pomodoro: { x: 10, y: 10 }, repertoire: { x: 20, y: 20 } },
         throwingStorage
       )
     ).not.toThrow();

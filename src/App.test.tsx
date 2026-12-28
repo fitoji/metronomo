@@ -49,10 +49,12 @@ vi.mock('@/lib/practiceDb', async (importOriginal) => {
       sessions: [],
     })),
     getPracticeSummary: vi.fn(async () => ({ totalSeconds: 0, totalPomodoros: 0 })),
+    getUserSettings: vi.fn(async () => ({})),
     importPracticeData: vi.fn(async () => 0),
     listPracticeSessions: vi.fn(async () => []),
     listPracticeUsers: vi.fn(async () => actual.getStoredPracticeUsers()),
     savePracticeSession: vi.fn(async () => 1),
+    setUserSetting: vi.fn(async () => undefined),
   };
 });
 
@@ -121,6 +123,9 @@ test('an agent can find and use every control', async () => {
   console.log('SNAPSHOT_COMPONENTS', JSON.stringify(components));
   for (const label of [
     'Pulso 1: acento',
+    'Minimizar metrónomo',
+    'Minimizar pomodoro',
+    'Minimizar repertorio',
     'Pulso 2: normal',
     'Pulso 3: normal',
     'Pulso 4: normal',
@@ -131,7 +136,14 @@ test('an agent can find and use every control', async () => {
     'Tap tempo',
     'Silenciar metrónomo',
     'Iniciar metrónomo',
+    'Minimizar tempos',
     'Iniciar tiempo de práctica',
+    'Cuenta previa y metrónomo al iniciar',
+    'Progreso de meta diaria',
+    'Meta de 30 minutos',
+    'Meta de 2 horas',
+    'Meta diaria personalizada',
+    'Guardar preset en repertorio',
     'Atajos de teclado',
     'Tempos de práctica',
     'Largo 50 BPM',
@@ -627,6 +639,179 @@ test('beat indicators cycle accents and Gap Trainer mutes silent bars visually',
   });
 
   await user.click(screen.getByRole('button', { name: 'Detener metrónomo' }));
+});
+
+test('count-in runs one bar on metronome before starting practice timer', async () => {
+  const user = userEvent.setup();
+  render(<App />);
+
+  const countInSwitch = screen.getByRole('switch', {
+    name: 'Cuenta previa y metrónomo al iniciar',
+  });
+  expect(countInSwitch.getAttribute('aria-checked')).toBe('false');
+
+  await user.click(screen.getByText('Cuenta previa + metrónomo'));
+  expect(countInSwitch.getAttribute('aria-checked')).toBe('true');
+  expect(window.localStorage.getItem('metronomo:count-in:v1')).toBe('1');
+
+  await user.click(screen.getByRole('button', { name: 'Iniciar tiempo de práctica' }));
+  expect(screen.getByRole('button', { name: 'Cancelar cuenta previa' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Detener metrónomo' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Pausar' })).toBeNull();
+
+  // Cancel count-in before bar 1 arrives
+  await user.click(screen.getByRole('button', { name: 'Cancelar cuenta previa' }));
+  expect(screen.getByRole('button', { name: 'Iniciar tiempo de práctica' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Iniciar metrónomo' })).toBeTruthy();
+
+  // Start again and let bar 1 arrive
+  await user.click(screen.getByRole('button', { name: 'Iniciar tiempo de práctica' }));
+  const worker = workerMock.instances[0];
+  worker.onmessage?.({ data: { type: 'tick', beat: 0, bar: 0, leadMs: 0 } });
+  worker.onmessage?.({ data: { type: 'tick', beat: 0, bar: 1, leadMs: 0 } });
+
+  await waitFor(() => {
+    expect(screen.getByRole('button', { name: 'Pausar' })).toBeTruthy();
+  });
+  expect(screen.getByRole('button', { name: 'Detener metrónomo' })).toBeTruthy();
+
+  await user.click(screen.getByRole('button', { name: 'Pausar' }));
+  await user.click(screen.getByRole('button', { name: 'Detener metrónomo' }));
+});
+
+test('repertoire card tracks daily goal and saves, loads, and deletes presets', async () => {
+  const user = userEvent.setup();
+  render(<App />);
+
+  expect(screen.getByTestId('daily-goal-summary').textContent).toBe('0 / 30 min');
+  await user.click(screen.getByRole('button', { name: 'Meta de 2 horas' }));
+  expect(screen.getByTestId('daily-goal-summary').textContent).toBe('0 / 120 min');
+  expect(window.localStorage.getItem('metronomo:daily-goal:v1:invitado')).toBe('120');
+
+  await user.click(screen.getByRole('button', { name: 'Meta diaria personalizada' }));
+  const customInput = screen.getByLabelText('Minutos de meta personalizada');
+  await user.clear(customInput);
+  await user.type(customInput, '90');
+  await user.click(screen.getByRole('button', { name: 'Guardar meta personalizada' }));
+  expect(screen.getByTestId('daily-goal-summary').textContent).toBe('0 / 90 min');
+  expect(window.localStorage.getItem('metronomo:daily-goal:v1:invitado')).toBe('90');
+
+  await user.click(screen.getByRole('button', { name: 'Meta de 60 minutos' }));
+  expect(screen.getByTestId('daily-goal-summary').textContent).toBe('0 / 60 min');
+  expect(window.localStorage.getItem('metronomo:daily-goal:v1:invitado')).toBe('60');
+
+  await user.click(screen.getByRole('button', { name: 'Andante 100 BPM' }));
+  await user.click(screen.getByRole('button', { name: 'Cambiar ritmo: 4/4' }));
+
+  const presetInput = screen.getByLabelText('Nombre del preset de repertorio');
+  await user.type(presetInput, 'Vals en La');
+  await user.click(screen.getByRole('button', { name: 'Guardar preset en repertorio' }));
+
+  expect(screen.getByRole('button', { name: 'Cargar Vals en La' })).toBeTruthy();
+
+  // Change BPM and rhythm away, then load preset
+  await user.click(screen.getByRole('button', { name: 'Moderato 120 BPM' }));
+  await user.click(screen.getByRole('button', { name: 'Cambiar ritmo: 3/4' }));
+  expect(screen.getByRole('button', { name: 'Cambiar ritmo: 2/4' })).toBeTruthy();
+
+  await user.click(screen.getByRole('button', { name: 'Cargar Vals en La' }));
+  const dial = screen.getByRole('slider', { name: 'Tempo en BPM' });
+  await waitFor(() => expect(dial.getAttribute('aria-valuetext')).toBe('100 BPM'));
+  expect(screen.getByRole('button', { name: 'Cambiar ritmo: 3/4' })).toBeTruthy();
+  expect((screen.getByLabelText('¿Qué estás estudiando?') as HTMLInputElement).value).toBe(
+    'Vals en La'
+  );
+
+  // Check off as completed (to-do) and verify counter
+  await user.click(screen.getByRole('button', { name: 'Marcar Vals en La como completado' }));
+  expect(screen.getByTestId('repertoire-done-count').textContent).toBe('1/1');
+  expect(screen.getByRole('button', { name: 'Marcar Vals en La como pendiente' })).toBeTruthy();
+
+  await user.click(screen.getByRole('button', { name: 'Desmarcar todos los ejercicios' }));
+  expect(screen.getByTestId('repertoire-done-count').textContent).toBe('0/1');
+
+  // Edit item inline
+  await user.click(screen.getByRole('button', { name: 'Editar Vals en La' }));
+  const editNameInput = screen.getByLabelText('Editar nombre de Vals en La');
+  await user.clear(editNameInput);
+  await user.type(editNameInput, 'Vals en Re');
+  await user.click(screen.getByRole('button', { name: 'Guardar cambios de Vals en La' }));
+  expect(screen.getByRole('button', { name: 'Cargar Vals en Re' })).toBeTruthy();
+
+  // Create a second list, switch back to General, rename and delete second list
+  await user.click(screen.getByRole('button', { name: 'Nueva lista de repertorio' }));
+  await user.type(screen.getByLabelText('Nombre de nueva lista'), 'Técnica');
+  await user.click(screen.getByRole('button', { name: 'Crear lista' }));
+  expect(screen.getByRole('button', { name: 'Lista Técnica' }).getAttribute('aria-pressed')).toBe(
+    'true'
+  );
+  expect(screen.queryByRole('button', { name: 'Cargar Vals en Re' })).toBeNull();
+
+  await user.click(screen.getByRole('button', { name: 'Lista General' }));
+  expect(screen.getByRole('button', { name: 'Cargar Vals en Re' })).toBeTruthy();
+
+  await user.click(screen.getByRole('button', { name: 'Lista Técnica' }));
+  await user.click(screen.getByRole('button', { name: 'Renombrar lista actual' }));
+  const renameInput = screen.getByLabelText('Nuevo nombre de la lista');
+  await user.clear(renameInput);
+  await user.type(renameInput, 'Escalas');
+  await user.click(screen.getByRole('button', { name: 'Guardar nombre de lista' }));
+  expect(screen.getByRole('button', { name: 'Lista Escalas' })).toBeTruthy();
+
+  await user.click(screen.getByRole('button', { name: 'Eliminar lista actual' }));
+  expect(screen.queryByRole('button', { name: 'Lista Escalas' })).toBeNull();
+
+  await user.click(screen.getByRole('button', { name: 'Eliminar Vals en Re' }));
+  expect(screen.queryByRole('button', { name: 'Cargar Vals en Re' })).toBeNull();
+});
+
+test('cards can be minimized into compact widgets and expanded back', async () => {
+  const user = userEvent.setup();
+  const { unmount } = render(<App />);
+
+  // Minimize metronome card
+  await user.click(screen.getByRole('button', { name: 'Minimizar metrónomo' }));
+  expect(screen.getByTestId('draggable-card-metronome').getAttribute('data-minimized')).toBe('true');
+  expect(screen.queryByTestId('beat-indicators')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Iniciar metrónomo' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Expandir metrónomo' })).toBeTruthy();
+
+  // Minimize pomodoro card
+  await user.click(screen.getByRole('button', { name: 'Minimizar pomodoro' }));
+  expect(screen.getByTestId('draggable-card-pomodoro').getAttribute('data-minimized')).toBe('true');
+  expect(screen.queryByLabelText('¿Qué estás estudiando?')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Iniciar tiempo de práctica' })).toBeTruthy();
+  expect(screen.getByRole('progressbar', { name: 'Progreso del pomodoro' })).toBeTruthy();
+
+  // Minimize repertoire card
+  await user.click(screen.getByRole('button', { name: 'Minimizar repertorio' }));
+  expect(screen.getByTestId('draggable-card-repertoire').getAttribute('data-minimized')).toBe(
+    'true'
+  );
+  expect(screen.queryByLabelText('Nombre del preset de repertorio')).toBeNull();
+
+  // Persists across remount
+  unmount();
+  render(<App />);
+  expect(screen.getByTestId('draggable-card-metronome').getAttribute('data-minimized')).toBe('true');
+  expect(screen.getByTestId('draggable-card-pomodoro').getAttribute('data-minimized')).toBe('true');
+  expect(screen.getByTestId('draggable-card-repertoire').getAttribute('data-minimized')).toBe(
+    'true'
+  );
+
+  // Expand metronome back
+  await user.click(screen.getByRole('button', { name: 'Expandir metrónomo' }));
+  expect(screen.getByTestId('draggable-card-metronome').getAttribute('data-minimized')).toBeNull();
+  expect(screen.getByTestId('beat-indicators')).toBeTruthy();
+
+  // Minimize and expand tempo presets
+  await user.click(screen.getByRole('button', { name: 'Minimizar tempos' }));
+  expect(screen.getByTestId('tempo-presets-section').getAttribute('data-minimized')).toBe('true');
+  expect(screen.queryByRole('button', { name: 'Largo 50 BPM' })).toBeNull();
+
+  await user.click(screen.getByRole('button', { name: 'Expandir tempos' }));
+  expect(screen.getByTestId('tempo-presets-section').getAttribute('data-minimized')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Largo 50 BPM' })).toBeTruthy();
 });
 
 test('bottom toolbar buttons can be dragged to reorder and persist order', async () => {

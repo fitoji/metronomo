@@ -40,12 +40,14 @@ export interface UseCardLayoutResult {
 const ZERO_LAYOUT: CardLayoutMap = {
   metronome: { x: 0, y: 0 },
   pomodoro: { x: 0, y: 0 },
+  repertoire: { x: 0, y: 0 },
 };
 
 export function useCardLayout(containerRef: RefObject<HTMLDivElement | null>): UseCardLayoutResult {
   const cardElementsRef = useRef<Record<CardId, HTMLElement | null>>({
     metronome: null,
     pomodoro: null,
+    repertoire: null,
   });
   const persistTimerRef = useRef<number | null>(null);
 
@@ -72,6 +74,7 @@ export function useCardLayout(containerRef: RefObject<HTMLDivElement | null>): U
       cardSizes: {
         metronome: readElementSize(cardElementsRef.current.metronome),
         pomodoro: readElementSize(cardElementsRef.current.pomodoro),
+        repertoire: readElementSize(cardElementsRef.current.repertoire),
       },
     };
   }, [containerRef]);
@@ -104,6 +107,7 @@ export function useCardLayout(containerRef: RefObject<HTMLDivElement | null>): U
       ? {
           metronome: clampPoint(stored.metronome, cardSizes.metronome, containerSize),
           pomodoro: clampPoint(stored.pomodoro, cardSizes.pomodoro, containerSize),
+          repertoire: clampPoint(stored.repertoire, cardSizes.repertoire, containerSize),
         }
       : computeDefaultLayout(containerSize, cardSizes);
 
@@ -121,6 +125,7 @@ export function useCardLayout(containerRef: RefObject<HTMLDivElement | null>): U
       setPositions((prev) => ({
         metronome: clampPoint(prev.metronome, cardSizes.metronome, containerSize),
         pomodoro: clampPoint(prev.pomodoro, cardSizes.pomodoro, containerSize),
+        repertoire: clampPoint(prev.repertoire, cardSizes.repertoire, containerSize),
       }));
     };
 

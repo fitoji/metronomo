@@ -1,4 +1,4 @@
-export type CardId = 'metronome' | 'pomodoro';
+export type CardId = 'metronome' | 'pomodoro' | 'repertoire';
 
 export interface Point {
   x: number;
@@ -55,9 +55,36 @@ export function clampPoint(point: Point, cardSize: Size, containerSize: Size): P
  */
 export function computeDefaultLayout(
   containerSize: Size,
-  cardSizes: Record<CardId, Size>,
+  cardSizes: Partial<Record<CardId, Size>> & Pick<Record<CardId, Size>, 'metronome' | 'pomodoro'>,
   gap: number = CARD_GAP_PX
 ): CardLayoutMap {
+  const hasRepertoire = Boolean(cardSizes.repertoire && cardSizes.repertoire.width > 0);
+  const repertoireSize = hasRepertoire ? cardSizes.repertoire! : { width: 340, height: 360 };
+  const threeColWidth =
+    cardSizes.metronome.width + gap + cardSizes.pomodoro.width + gap + repertoireSize.width;
+
+  if (hasRepertoire && threeColWidth <= containerSize.width) {
+    const startX = Math.round((containerSize.width - threeColWidth) / 2);
+    const metronomeRaw: Point = {
+      x: startX,
+      y: Math.round((containerSize.height - cardSizes.metronome.height) / 2),
+    };
+    const pomodoroRaw: Point = {
+      x: startX + cardSizes.metronome.width + gap,
+      y: Math.round((containerSize.height - cardSizes.pomodoro.height) / 2),
+    };
+    const repertoireRaw: Point = {
+      x: pomodoroRaw.x + cardSizes.pomodoro.width + gap,
+      y: Math.round((containerSize.height - repertoireSize.height) / 2),
+    };
+
+    return {
+      metronome: clampPoint(metronomeRaw, cardSizes.metronome, containerSize),
+      pomodoro: clampPoint(pomodoroRaw, cardSizes.pomodoro, containerSize),
+      repertoire: clampPoint(repertoireRaw, repertoireSize, containerSize),
+    };
+  }
+
   const totalWidth = cardSizes.metronome.width + gap + cardSizes.pomodoro.width;
 
   if (totalWidth <= containerSize.width) {
@@ -70,10 +97,15 @@ export function computeDefaultLayout(
       x: startX + cardSizes.metronome.width + gap,
       y: Math.round((containerSize.height - cardSizes.pomodoro.height) / 2),
     };
+    const repertoireRaw: Point = {
+      x: pomodoroRaw.x,
+      y: pomodoroRaw.y + cardSizes.pomodoro.height + gap,
+    };
 
     return {
       metronome: clampPoint(metronomeRaw, cardSizes.metronome, containerSize),
       pomodoro: clampPoint(pomodoroRaw, cardSizes.pomodoro, containerSize),
+      repertoire: clampPoint(repertoireRaw, repertoireSize, containerSize),
     };
   }
 
@@ -85,10 +117,15 @@ export function computeDefaultLayout(
     x: Math.round((containerSize.width - cardSizes.pomodoro.width) / 2),
     y: gap + cardSizes.metronome.height + gap,
   };
+  const repertoireRaw: Point = {
+    x: Math.round((containerSize.width - repertoireSize.width) / 2),
+    y: pomodoroRaw.y + cardSizes.pomodoro.height + gap,
+  };
 
   return {
     metronome: clampPoint(metronomeRaw, cardSizes.metronome, containerSize),
     pomodoro: clampPoint(pomodoroRaw, cardSizes.pomodoro, containerSize),
+    repertoire: clampPoint(repertoireRaw, repertoireSize, containerSize),
   };
 }
 
@@ -110,6 +147,9 @@ export function parseStoredLayout(raw: string | null): CardLayoutMap | null {
     return {
       metronome: { x: cards.metronome.x, y: cards.metronome.y },
       pomodoro: { x: cards.pomodoro.x, y: cards.pomodoro.y },
+      repertoire: isValidPoint(cards.repertoire)
+        ? { x: cards.repertoire.x, y: cards.repertoire.y }
+        : { x: cards.pomodoro.x, y: cards.pomodoro.y + 24 },
     };
   } catch {
     return null;

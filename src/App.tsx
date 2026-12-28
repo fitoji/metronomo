@@ -21,6 +21,7 @@ import Magnet from '@/components/Magnet';
 import ParticleRays from '@/components/ParticleRays';
 import { TempoPresets } from '@/components/TempoPresets';
 import { ShortcutsPopover } from '@/components/ShortcutsPopover';
+import { RepertoireCard } from '@/components/RepertoireCard';
 import {
   BeatIndicators,
   defaultAccentsForSignature,
@@ -52,14 +53,27 @@ import {
   getActivePracticeUser,
   getPracticeSummary,
   getStoredPracticeUsers,
+  getUserSettings,
   importPracticeData,
   listPracticeSessions,
   listPracticeUsers,
   savePracticeSession,
   setActivePracticeUser,
+  setUserSetting,
   type SavePracticeSessionInput,
+  type UserSettingsRecord,
 } from '@/lib/practiceDb';
 import { computePracticeStats, type PracticeStatsSummary } from '@/lib/practiceStats';
+import {
+  readActiveRepertoireListId,
+  readDailyGoalMinutes,
+  readRepertoireLists,
+  writeActiveRepertoireListId,
+  writeDailyGoalMinutes,
+  writeRepertoireLists,
+  type RepertoireList,
+  type RepertoirePreset,
+} from '@/lib/repertoire';
 import {
   DEFAULT_METRONOME_SOUND,
   DEFAULT_METRONOME_VOLUME,
@@ -85,7 +99,41 @@ import { cn } from '@/lib/utils';
 const POMODORO_SOUND_STORAGE_KEY = 'metronomo:pomodoro-sound:v1';
 const METRONOME_SOUND_STORAGE_KEY = 'metronomo:sound:v1';
 const METRONOME_VOLUME_STORAGE_KEY = 'metronomo:volume:v1';
+const COUNT_IN_STORAGE_KEY = 'metronomo:count-in:v1';
 const TOOLBAR_ORDER_STORAGE_KEY = 'metronomo:toolbar-order:v1';
+const MINIMIZED_CARDS_STORAGE_KEY = 'metronomo:minimized-cards:v1';
+const PRESETS_MINIMIZED_STORAGE_KEY = 'metronomo:presets-minimized:v1';
+
+function readStoredPresetsMinimized(): boolean {
+  try {
+    return window.localStorage.getItem(PRESETS_MINIMIZED_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function readStoredMinimizedCards(): Record<CardId, boolean> {
+  try {
+    const raw = window.localStorage.getItem(MINIMIZED_CARDS_STORAGE_KEY);
+    if (!raw) return { metronome: false, pomodoro: false, repertoire: false };
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    return {
+      metronome: Boolean(parsed?.metronome),
+      pomodoro: Boolean(parsed?.pomodoro),
+      repertoire: Boolean(parsed?.repertoire),
+    };
+  } catch {
+    return { metronome: false, pomodoro: false, repertoire: false };
+  }
+}
+
+function readStoredCountIn(): boolean {
+  try {
+    return window.localStorage.getItem(COUNT_IN_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 function readStoredPomodoroSound(): boolean {
   try {
@@ -143,17 +191,33 @@ function App() {
   );
   const [gapPattern, setGapPattern] = useState<GapPattern>(0);
   const [isGapActive, setIsGapActive] = useState(false);
+  const [countInEnabled, setCountInEnabled] = useState<boolean>(readStoredCountIn);
+  const [isCountingIn, setIsCountingIn] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [metronomeSound, setMetronomeSound] = useState<MetronomeSound>(readStoredMetronomeSound);
   const [metronomeVolume, setMetronomeVolume] = useState<number>(readStoredMetronomeVolume);
   const [pomodoroSoundEnabled, setPomodoroSoundEnabled] = useState<boolean>(readStoredPomodoroSound);
   const [toolbarOrder, setToolbarOrder] = useState<ToolbarButtonId[]>(readStoredToolbarOrder);
+  const [minimizedCards, setMinimizedCards] = useState<Record<CardId, boolean>>(
+    readStoredMinimizedCards
+  );
+  const [presetsMinimized, setPresetsMinimized] = useState<boolean>(readStoredPresetsMinimized);
   const [saveError, setSaveError] = useState(false);
   const [showStats, setShowStats] = useState(false);
   const [stats, setStats] = useState<PracticeStatsSummary>(() => computePracticeStats([]));
   const shouldReduceMotion = useReducedMotion();
   const [activeUser, setActiveUser] = useState<string>(() => getActivePracticeUser());
   const [users, setUsers] = useState<string[]>(() => getStoredPracticeUsers());
+  const [dailyGoalMinutes, setDailyGoalMinutes] = useState<number>(() =>
+    readDailyGoalMinutes(getActivePracticeUser())
+  );
+  const [repertoireLists, setRepertoireLists] = useState<RepertoireList[]>(() =>
+    readRepertoireLists(getActivePracticeUser())
+  );
+  const [activeRepertoireListId, setActiveRepertoireListId] = useState<string>(() => {
+    const user = getActivePracticeUser();
+    return readActiveRepertoireListId(user, readRepertoireLists(user));
+  });
   const audioCtxRef = useRef<AudioContext | null>(null);
   const playingRef = useRef(false);
   const isMutedRef = useRef(false);
@@ -162,6 +226,7 @@ function App() {
   beatAccentsRef.current = beatAccents;
   const gapPatternRef = useRef<GapPattern>(gapPattern);
   gapPatternRef.current = gapPattern;
+  const isCountingInRef = useRef(false);
   const metronomeSoundRef = useRef<MetronomeSound>(metronomeSound);
   metronomeSoundRef.current = metronomeSound;
   const metronomeVolumeRef = useRef<number>(metronomeVolume);
@@ -226,15 +291,113 @@ function App() {
     onSaveSession: saveSession,
     onComplete: playPomodoroChime,
   });
+  const practiceStartRef = useRef(practice.start);
+  practiceStartRef.current = practice.start;
+
+  const applyDbSettings = useCallback((settings: UserSettingsRecord) => {
+    if (METRONOME_SOUNDS.some((item) => item.id === settings.metronomeSound)) {
+      const sound = settings.metronomeSound as MetronomeSound;
+      setMetronomeSound(sound);
+      try {
+        window.localStorage.setItem(METRONOME_SOUND_STORAGE_KEY, sound);
+      } catch {
+        // Ignore storage errors.
+      }
+    }
+    if (typeof settings.metronomeVolume === 'number' && Number.isFinite(settings.metronomeVolume)) {
+      const volume = Math.min(1, Math.max(0, settings.metronomeVolume));
+      setMetronomeVolume(volume);
+      try {
+        window.localStorage.setItem(METRONOME_VOLUME_STORAGE_KEY, String(volume));
+      } catch {
+        // Ignore storage errors.
+      }
+    }
+    if (typeof settings.pomodoroSoundEnabled === 'boolean') {
+      setPomodoroSoundEnabled(settings.pomodoroSoundEnabled);
+      try {
+        window.localStorage.setItem(
+          POMODORO_SOUND_STORAGE_KEY,
+          settings.pomodoroSoundEnabled ? '1' : '0'
+        );
+      } catch {
+        // Ignore storage errors.
+      }
+    }
+    if (typeof settings.countInEnabled === 'boolean') {
+      setCountInEnabled(settings.countInEnabled);
+      try {
+        window.localStorage.setItem(COUNT_IN_STORAGE_KEY, settings.countInEnabled ? '1' : '0');
+      } catch {
+        // Ignore storage errors.
+      }
+    }
+    if (
+      typeof settings.dailyGoalMinutes === 'number' &&
+      Number.isFinite(settings.dailyGoalMinutes) &&
+      settings.dailyGoalMinutes >= 5 &&
+      settings.dailyGoalMinutes <= 480
+    ) {
+      const mins = Math.round(settings.dailyGoalMinutes);
+      setDailyGoalMinutes(mins);
+      writeDailyGoalMinutes(getActivePracticeUser(), mins);
+    }
+    if (Array.isArray(settings.toolbarOrder)) {
+      const valid = settings.toolbarOrder.filter((id): id is ToolbarButtonId =>
+        (DEFAULT_TOOLBAR_ORDER as readonly string[]).includes(String(id))
+      );
+      if (valid.length > 0) {
+        const missing = DEFAULT_TOOLBAR_ORDER.filter((id) => !valid.includes(id));
+        const nextOrder = [...valid, ...missing];
+        setToolbarOrder(nextOrder);
+        try {
+          window.localStorage.setItem(TOOLBAR_ORDER_STORAGE_KEY, JSON.stringify(nextOrder));
+        } catch {
+          // Ignore storage errors.
+        }
+      }
+    }
+    if (typeof settings.minimizedCards === 'object' && settings.minimizedCards !== null) {
+      const m = settings.minimizedCards as Record<string, unknown>;
+      const nextMinimized = {
+        metronome: Boolean(m.metronome),
+        pomodoro: Boolean(m.pomodoro),
+        repertoire: Boolean(m.repertoire),
+      };
+      setMinimizedCards(nextMinimized);
+      try {
+        window.localStorage.setItem(MINIMIZED_CARDS_STORAGE_KEY, JSON.stringify(nextMinimized));
+      } catch {
+        // Ignore storage errors.
+      }
+    }
+    if (typeof settings.presetsMinimized === 'boolean') {
+      setPresetsMinimized(settings.presetsMinimized);
+      try {
+        window.localStorage.setItem(
+          PRESETS_MINIMIZED_STORAGE_KEY,
+          settings.presetsMinimized ? '1' : '0'
+        );
+      } catch {
+        // Ignore storage errors.
+      }
+    }
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
-    void Promise.all([getPracticeSummary(), listPracticeSessions(200), listPracticeUsers()])
-      .then(([summary, sessions, knownUsers]) => {
+    void Promise.all([
+      getPracticeSummary(),
+      listPracticeSessions(200),
+      listPracticeUsers(),
+      getUserSettings().catch(() => ({})),
+    ])
+      .then(([summary, sessions, knownUsers, dbSettings]) => {
         if (!cancelled) {
           practice.hydrateSummary(summary);
           setStats(computePracticeStats(sessions));
           setUsers(knownUsers);
+          applyDbSettings(dbSettings);
         }
       })
       .catch(() => undefined);
@@ -242,7 +405,7 @@ function App() {
     return () => {
       cancelled = true;
     };
-  }, [practice.hydrateSummary]);
+  }, [applyDbSettings, practice.hydrateSummary]);
 
   const handleSelectUser = useCallback(
     async (name: string) => {
@@ -252,24 +415,30 @@ function App() {
       const nextUser = setActivePracticeUser(name);
       setActiveUser(nextUser);
       setUsers(getStoredPracticeUsers());
+      setDailyGoalMinutes(readDailyGoalMinutes(nextUser));
+      const nextLists = readRepertoireLists(nextUser);
+      setRepertoireLists(nextLists);
+      setActiveRepertoireListId(readActiveRepertoireListId(nextUser, nextLists));
       setSaveError(false);
       practice.hydrateSummary({ totalSeconds: 0, totalPomodoros: 0 });
       setStats(computePracticeStats([]));
 
       try {
-        const [summary, sessions, knownUsers] = await Promise.all([
+        const [summary, sessions, knownUsers, dbSettings] = await Promise.all([
           getPracticeSummary(),
           listPracticeSessions(200),
           listPracticeUsers(),
+          getUserSettings().catch(() => ({})),
         ]);
         practice.hydrateSummary(summary);
         setStats(computePracticeStats(sessions));
         setUsers(knownUsers);
+        applyDbSettings(dbSettings);
       } catch {
         // Keep empty state when DB is unavailable (e.g. in unit tests)
       }
     },
-    [practice]
+    [applyDbSettings, practice]
   );
 
   const clearScheduledClicks = useCallback(() => {
@@ -323,6 +492,11 @@ function App() {
       setActiveBeat(beat);
       setIsGapActive(isGapBar);
       setBeatPulse((pulse) => pulse + 1);
+      if (isCountingInRef.current && bar >= 1) {
+        isCountingInRef.current = false;
+        setIsCountingIn(false);
+        practiceStartRef.current();
+      }
     }, leadSeconds * 1000);
     visualTimersRef.current.add(visualTimer);
   }, []);
@@ -345,6 +519,8 @@ function App() {
   const handlePlayStop = () => {
     if (isPlaying) {
       playingRef.current = false;
+      isCountingInRef.current = false;
+      setIsCountingIn(false);
       stop();
       setActiveBeat(-1);
       setIsGapActive(false);
@@ -357,6 +533,41 @@ function App() {
     playingRef.current = true;
     void audioCtxRef.current.resume().catch(() => undefined);
     start();
+  };
+
+  const handleToggleCountIn = useCallback((enabled: boolean) => {
+    setCountInEnabled(enabled);
+    try {
+      window.localStorage.setItem(COUNT_IN_STORAGE_KEY, enabled ? '1' : '0');
+    } catch {
+      // Ignore storage failures in restricted contexts.
+    }
+    void setUserSetting('countInEnabled', enabled).catch(() => undefined);
+  }, []);
+
+  const handleStartPractice = () => {
+    if (isCountingIn) {
+      isCountingInRef.current = false;
+      setIsCountingIn(false);
+      playingRef.current = false;
+      stop();
+      setActiveBeat(-1);
+      setIsGapActive(false);
+      clearScheduledClicks();
+      return;
+    }
+    if (practice.status === 'idle' && countInEnabled && !isPlaying) {
+      if (!audioCtxRef.current) {
+        audioCtxRef.current = new AudioContext();
+      }
+      isCountingInRef.current = true;
+      setIsCountingIn(true);
+      playingRef.current = true;
+      void audioCtxRef.current.resume().catch(() => undefined);
+      start();
+      return;
+    }
+    practice.start();
   };
 
   const handleCycleTimeSignature = () => {
@@ -410,6 +621,7 @@ function App() {
     } catch {
       // Ignore storage failures in restricted contexts.
     }
+    void setUserSetting('pomodoroSoundEnabled', enabled).catch(() => undefined);
   }, []);
 
   const handleChangeMetronomeSound = useCallback((sound: MetronomeSound) => {
@@ -419,6 +631,7 @@ function App() {
     } catch {
       // Ignore storage failures in restricted contexts.
     }
+    void setUserSetting('metronomeSound', sound).catch(() => undefined);
   }, []);
 
   const handleChangeMetronomeVolume = useCallback((volume: number) => {
@@ -429,6 +642,7 @@ function App() {
     } catch {
       // Ignore storage failures in restricted contexts.
     }
+    void setUserSetting('metronomeVolume', clamped).catch(() => undefined);
   }, []);
 
   const stepScale = useCallback(
@@ -509,9 +723,170 @@ function App() {
     useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 8 } })
   );
 
+  const handleChangeDailyGoal = useCallback(
+    (minutes: number) => {
+      setDailyGoalMinutes(minutes);
+      writeDailyGoalMinutes(activeUser, minutes);
+      void setUserSetting('dailyGoalMinutes', minutes).catch(() => undefined);
+    },
+    [activeUser]
+  );
+
+  const updateActiveListItems = useCallback(
+    (updater: (items: RepertoirePreset[]) => RepertoirePreset[]) => {
+      setRepertoireLists((prev) => {
+        const next = prev.map((list) =>
+          list.id === activeRepertoireListId ? { ...list, items: updater(list.items) } : list
+        );
+        writeRepertoireLists(activeUser, next);
+        return next;
+      });
+    },
+    [activeRepertoireListId, activeUser]
+  );
+
+  const handleSelectRepertoireList = useCallback(
+    (listId: string) => {
+      setActiveRepertoireListId(listId);
+      writeActiveRepertoireListId(activeUser, listId);
+    },
+    [activeUser]
+  );
+
+  const handleCreateRepertoireList = useCallback(
+    (name: string) => {
+      const newList: RepertoireList = {
+        id: `list-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name,
+        items: [],
+      };
+      setRepertoireLists((prev) => {
+        const next = [...prev, newList];
+        writeRepertoireLists(activeUser, next);
+        return next;
+      });
+      setActiveRepertoireListId(newList.id);
+      writeActiveRepertoireListId(activeUser, newList.id);
+    },
+    [activeUser]
+  );
+
+  const handleRenameRepertoireList = useCallback(
+    (listId: string, name: string) => {
+      setRepertoireLists((prev) => {
+        const next = prev.map((list) => (list.id === listId ? { ...list, name } : list));
+        writeRepertoireLists(activeUser, next);
+        return next;
+      });
+    },
+    [activeUser]
+  );
+
+  const handleDeleteRepertoireList = useCallback(
+    (listId: string) => {
+      setRepertoireLists((prev) => {
+        if (prev.length <= 1) return prev;
+        const next = prev.filter((list) => list.id !== listId);
+        writeRepertoireLists(activeUser, next);
+        if (activeRepertoireListId === listId && next[0]) {
+          setActiveRepertoireListId(next[0].id);
+          writeActiveRepertoireListId(activeUser, next[0].id);
+        }
+        return next;
+      });
+    },
+    [activeRepertoireListId, activeUser]
+  );
+
+  const handleSaveRepertoirePreset = useCallback(
+    (name: string) => {
+      const nextItem: RepertoirePreset = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        name,
+        topic: practice.studyTopic.trim() || name,
+        bpm,
+        timeSignature,
+        done: false,
+      };
+      updateActiveListItems((items) => [nextItem, ...items]);
+    },
+    [bpm, practice.studyTopic, timeSignature, updateActiveListItems]
+  );
+
+  const handleSelectRepertoirePreset = useCallback(
+    (preset: RepertoirePreset) => {
+      if (isPlaying) return;
+      changeBpm(preset.bpm);
+      changeTimeSignature(preset.timeSignature);
+      setBeatAccents(defaultAccentsForSignature(preset.timeSignature));
+      setActiveBeat(-1);
+      practice.setStudyTopic(preset.topic);
+    },
+    [changeBpm, changeTimeSignature, isPlaying, practice]
+  );
+
+  const handleTogglePresetDone = useCallback(
+    (id: string) => {
+      updateActiveListItems((items) =>
+        items.map((item) => (item.id === id ? { ...item, done: !item.done } : item))
+      );
+    },
+    [updateActiveListItems]
+  );
+
+  const handleUpdatePreset = useCallback(
+    (id: string, patch: Pick<RepertoirePreset, 'name' | 'bpm' | 'timeSignature'>) => {
+      updateActiveListItems((items) =>
+        items.map((item) =>
+          item.id === id
+            ? { ...item, ...patch, topic: item.topic === item.name ? patch.name : item.topic }
+            : item
+        )
+      );
+    },
+    [updateActiveListItems]
+  );
+
+  const handleDeleteRepertoirePreset = useCallback(
+    (id: string) => {
+      updateActiveListItems((items) => items.filter((item) => item.id !== id));
+    },
+    [updateActiveListItems]
+  );
+
+  const handleResetDoneInActiveList = useCallback(() => {
+    updateActiveListItems((items) => items.map((item) => ({ ...item, done: false })));
+  }, [updateActiveListItems]);
+
+  const toggleMinimizePresets = useCallback(() => {
+    setPresetsMinimized((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(PRESETS_MINIMIZED_STORAGE_KEY, next ? '1' : '0');
+      } catch {
+        // Ignore storage failures in restricted contexts.
+      }
+      void setUserSetting('presetsMinimized', next).catch(() => undefined);
+      return next;
+    });
+  }, []);
+
+  const toggleMinimizeCard = useCallback((id: CardId) => {
+    setMinimizedCards((prev) => {
+      const next = { ...prev, [id]: !prev[id] };
+      try {
+        window.localStorage.setItem(MINIMIZED_CARDS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage failures in restricted contexts.
+      }
+      void setUserSetting('minimizedCards', next).catch(() => undefined);
+      return next;
+    });
+  }, []);
+
   const handleDragEnd = (event: DragEndEvent) => {
     const id = event.active.id as CardId;
-    if (id !== 'metronome' && id !== 'pomodoro') return;
+    if (id !== 'metronome' && id !== 'pomodoro' && id !== 'repertoire') return;
     layout.moveBy(id, event.delta);
   };
 
@@ -530,6 +905,7 @@ function App() {
       } catch {
         // Ignore storage failures in restricted contexts.
       }
+      void setUserSetting('toolbarOrder', next).catch(() => undefined);
       return next;
     });
   };
@@ -552,21 +928,38 @@ function App() {
   const handleImportDb = useCallback(
     async (raw: string) => {
       const inserted = await importPracticeData(raw);
-      const [summary, sessions] = await Promise.all([
+      const [summary, sessions, dbSettings] = await Promise.all([
         getPracticeSummary(),
         listPracticeSessions(200),
+        getUserSettings().catch(() => ({})),
       ]);
       practice.hydrateSummary(summary);
       setStats(computePracticeStats(sessions));
+      applyDbSettings(dbSettings);
+      setDailyGoalMinutes(readDailyGoalMinutes(activeUser));
+      const nextLists = readRepertoireLists(activeUser);
+      setRepertoireLists(nextLists);
+      setActiveRepertoireListId(readActiveRepertoireListId(activeUser, nextLists));
       return inserted;
     },
-    [practice.hydrateSummary]
+    [activeUser, applyDbSettings, practice.hydrateSummary]
   );
 
   const canDecrement = bpm > MIN_BPM;
   const canIncrement = bpm < MAX_BPM;
   const scaleIndex = MÄLZEL_SCALE.indexOf(bpm);
   const activePresetLabel = PRESETS.find((preset) => preset.bpm === bpm)?.label ?? null;
+  const liveTodaySeconds =
+    stats.todaySeconds + Math.max(0, practice.totalSeconds - stats.totalSeconds);
+  const activeRepertoireList =
+    repertoireLists.find((l) => l.id === activeRepertoireListId) ?? repertoireLists[0];
+  const activeListItems = activeRepertoireList?.items ?? [];
+  const activeListDoneCount = activeListItems.filter((item) => item.done).length;
+  const nextPendingPreset = activeListItems.find((item) => !item.done) ?? null;
+  const dailyGoalProgress = Math.min(
+    100,
+    Math.round((liveTodaySeconds / (dailyGoalMinutes * 60)) * 100)
+  );
 
   return (
     <main
@@ -617,6 +1010,64 @@ function App() {
           isReady={layout.isReady}
           registerRef={layout.setCardElement('metronome')}
           onResetCard={() => layout.resetCard('metronome')}
+          minimized={minimizedCards.metronome}
+          onToggleMinimize={() => toggleMinimizeCard('metronome')}
+          minimizedContent={
+            <BorderGlow
+              edgeSensitivity={25}
+              glowColor="40 90 68"
+              backgroundColor="#191613"
+              borderRadius={20}
+              glowRadius={28}
+              glowIntensity={0.9}
+              coneSpread={25}
+              animated
+              colors={['#fbbf24', '#f59e0b', '#fde68a']}
+            >
+              <div className="flex items-center justify-between gap-3 p-4 pr-20">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      'h-3 w-3 shrink-0 rounded-full transition-all duration-100',
+                      activeBeat === 0
+                        ? 'bg-amber-400 scale-125 shadow-[0_0_12px_rgba(251,191,36,0.8)]'
+                        : activeBeat > 0
+                          ? 'bg-stone-200 scale-110'
+                          : 'bg-stone-700'
+                    )}
+                  />
+                  <div className="min-w-0">
+                    <div className="flex items-baseline gap-1.5">
+                      <span className="text-2xl font-bold tabular-nums tracking-tight text-amber-400">
+                        {bpm}
+                      </span>
+                      <span className="text-xs text-stone-400">BPM</span>
+                    </div>
+                    <span className="text-[11px] font-medium text-stone-400 tabular-nums">
+                      {timeSignature}
+                    </span>
+                  </div>
+                </div>
+                <Button
+                  onClick={handlePlayStop}
+                  aria-label={isPlaying ? 'Detener metrónomo' : 'Iniciar metrónomo'}
+                  className={cn(
+                    'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60',
+                    isPlaying
+                      ? 'border border-red-500/30 bg-red-500/15 text-red-400 hover:bg-red-500/25'
+                      : 'bg-amber-400 text-stone-950 hover:bg-amber-300'
+                  )}
+                >
+                  {isPlaying ? (
+                    <Square className="h-4 w-4 fill-current" />
+                  ) : (
+                    <Play className="h-4 w-4 fill-current" />
+                  )}
+                </Button>
+              </div>
+            </BorderGlow>
+          }
         >
           <BorderGlow
             edgeSensitivity={25}
@@ -768,6 +1219,8 @@ function App() {
             activeLabel={activePresetLabel}
             onSelect={(preset) => changeBpm(preset.bpm)}
             disabled={isPlaying}
+            minimized={presetsMinimized}
+            onToggleMinimize={toggleMinimizePresets}
           />
         </DraggableCard>
 
@@ -779,6 +1232,71 @@ function App() {
           isReady={layout.isReady}
           registerRef={layout.setCardElement('pomodoro')}
           onResetCard={() => layout.resetCard('pomodoro')}
+          minimized={minimizedCards.pomodoro}
+          onToggleMinimize={() => toggleMinimizeCard('pomodoro')}
+          minimizedContent={
+            <BorderGlow
+              edgeSensitivity={25}
+              glowColor="40 90 68"
+              backgroundColor="#191613"
+              borderRadius={20}
+              glowRadius={28}
+              glowIntensity={0.9}
+              coneSpread={25}
+              animated
+              colors={['#fbbf24', '#f59e0b', '#fde68a']}
+            >
+              <div className="overflow-hidden rounded-[inherit]">
+                <Progress
+                  value={practice.progress}
+                  aria-label="Progreso del pomodoro"
+                  className="w-full"
+                >
+                  <ProgressTrack className="block h-1.5 w-full overflow-hidden bg-stone-800/70">
+                    <ProgressIndicator className="block h-full bg-gradient-to-r from-amber-500 via-amber-400 to-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.5)] transition-[width] duration-300 ease-out" />
+                  </ProgressTrack>
+                </Progress>
+                <div className="flex items-center justify-between gap-3 p-4 pr-20">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <Timer className="h-4 w-4 shrink-0 text-amber-300" aria-hidden="true" />
+                      <span className="text-2xl font-bold tabular-nums tracking-tight text-amber-400">
+                        {String(practice.minutes).padStart(2, '0')}:
+                        {String(practice.seconds).padStart(2, '0')}
+                      </span>
+                    </div>
+                    <p className="truncate text-[11px] text-stone-400 mt-0.5">
+                      {practice.studyTopic.trim() || `${practice.durationMinutes} min`}
+                    </p>
+                  </div>
+                  <Button
+                    onClick={practice.status === 'running' ? practice.pause : handleStartPractice}
+                    aria-label={
+                      practice.status === 'running'
+                        ? 'Pausar tiempo de práctica'
+                        : isCountingIn
+                          ? 'Cancelar cuenta previa'
+                          : 'Iniciar tiempo de práctica'
+                    }
+                    className={cn(
+                      'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60',
+                      practice.status === 'running'
+                        ? 'border border-orange-300/30 bg-orange-400/15 text-orange-300 hover:bg-orange-400/25'
+                        : 'bg-amber-400 text-stone-950 hover:bg-amber-300'
+                    )}
+                  >
+                    {practice.status === 'running' ? (
+                      <Pause className="h-4 w-4 fill-current" />
+                    ) : isCountingIn ? (
+                      <Square className="h-4 w-4 fill-current" />
+                    ) : (
+                      <Play className="h-4 w-4 fill-current" />
+                    )}
+                  </Button>
+                </div>
+              </div>
+            </BorderGlow>
+          }
         >
           <BorderGlow
             edgeSensitivity={25}
@@ -890,7 +1408,7 @@ function App() {
             </ProgressTrack>
           </Progress>
 
-          <div className="flex items-center justify-center gap-3 mb-6">
+          <div className="flex items-center justify-center gap-3 mb-4">
             <span
               className={cn(
                 'text-xs font-medium tabular-nums transition-colors',
@@ -904,7 +1422,7 @@ function App() {
               onCheckedChange={(checked) =>
                 practice.setDurationMinutes(checked ? POMODORO_LONG_MINUTES : POMODORO_MINUTES)
               }
-              disabled={practice.status !== 'idle'}
+              disabled={practice.status !== 'idle' || isCountingIn}
               aria-label="Pomodoro de 50 minutos"
               className={cn(
                 'relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border border-stone-700 bg-stone-800/90 p-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60',
@@ -941,6 +1459,42 @@ function App() {
             </div>
           </div>
 
+          <div className="flex items-center justify-center gap-2.5 mb-6">
+            <Switch
+              id="count-in-switch"
+              checked={countInEnabled}
+              onCheckedChange={handleToggleCountIn}
+              disabled={practice.status !== 'idle' || isCountingIn}
+              aria-label="Cuenta previa y metrónomo al iniciar"
+              data-testid="count-in-switch"
+              className={cn(
+                'relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-stone-700 bg-stone-800/90 p-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60',
+                'data-[checked]:border-amber-400/50 data-[checked]:bg-amber-400/25',
+                'data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50'
+              )}
+            >
+              <SwitchThumb
+                className={cn(
+                  'pointer-events-none block h-3.5 w-3.5 rounded-full bg-stone-300 shadow-sm transition-transform duration-200',
+                  'data-[checked]:translate-x-4 data-[checked]:bg-amber-300'
+                )}
+              />
+            </Switch>
+            <label
+              htmlFor="count-in-switch"
+              className={cn(
+                'text-xs select-none transition-colors',
+                practice.status !== 'idle' || isCountingIn
+                  ? 'cursor-not-allowed text-stone-500'
+                  : countInEnabled
+                    ? 'cursor-pointer font-medium text-amber-300'
+                    : 'cursor-pointer text-stone-400 hover:text-stone-200'
+              )}
+            >
+              Cuenta previa + metrónomo
+            </label>
+          </div>
+
           <div className="flex items-center justify-center gap-3">
             {practice.status === 'running' ? (
               <Magnet
@@ -969,11 +1523,25 @@ function App() {
                 innerClassName="w-full"
               >
                 <Button
-                  onClick={practice.start}
-                  className="w-full h-12 rounded-xl bg-amber-400 text-stone-950 font-semibold flex items-center justify-center gap-2 hover:bg-amber-300 shadow-lg shadow-amber-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 transition-colors active:scale-[0.98]"
+                  onClick={handleStartPractice}
+                  className={cn(
+                    'w-full h-12 rounded-xl font-semibold flex items-center justify-center gap-2 focus-visible:outline-none transition-colors active:scale-[0.98]',
+                    isCountingIn
+                      ? 'border border-amber-400/40 bg-amber-400/15 text-amber-200 hover:bg-amber-400/25 focus-visible:ring-2 focus-visible:ring-amber-400/60'
+                      : 'bg-amber-400 text-stone-950 hover:bg-amber-300 shadow-lg shadow-amber-500/20 focus-visible:ring-2 focus-visible:ring-amber-300'
+                  )}
                 >
-                  <Play className="w-4 h-4 fill-current" />
-                  {practice.status === 'paused' ? 'Continuar' : 'Iniciar tiempo de práctica'}
+                  {isCountingIn ? (
+                    <>
+                      <Square className="w-4 h-4 fill-current" />
+                      Cancelar cuenta previa
+                    </>
+                  ) : (
+                    <>
+                      <Play className="w-4 h-4 fill-current" />
+                      {practice.status === 'paused' ? 'Continuar' : 'Iniciar tiempo de práctica'}
+                    </>
+                  )}
                 </Button>
               </Magnet>
             )}
@@ -1020,6 +1588,75 @@ function App() {
             </motion.div>
           )}
         </AnimatePresence>
+        </DraggableCard>
+
+        <DraggableCard
+          id="repertoire"
+          label="repertorio"
+          position={layout.positions.repertoire}
+          isDesktop={layout.isDesktop}
+          isReady={layout.isReady}
+          registerRef={layout.setCardElement('repertoire')}
+          onResetCard={() => layout.resetCard('repertoire')}
+          minimized={minimizedCards.repertoire}
+          onToggleMinimize={() => toggleMinimizeCard('repertoire')}
+          minimizedContent={
+            <BorderGlow
+              edgeSensitivity={25}
+              glowColor="40 90 68"
+              backgroundColor="#191613"
+              borderRadius={20}
+              glowRadius={28}
+              glowIntensity={0.9}
+              coneSpread={25}
+              animated
+              colors={['#fbbf24', '#f59e0b', '#fde68a']}
+            >
+              <div className="p-4 pr-20 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-stone-100 truncate">
+                    {activeRepertoireList?.name ?? 'General'}
+                  </span>
+                  <span className="text-amber-300 font-semibold tabular-nums shrink-0">
+                    {activeListDoneCount}/{activeListItems.length} · {dailyGoalProgress}%
+                  </span>
+                </div>
+                <Progress value={dailyGoalProgress} aria-label="Progreso de meta diaria">
+                  <ProgressTrack className="h-1.5 w-full overflow-hidden rounded-full border border-stone-800 bg-stone-900/90">
+                    <ProgressIndicator className="h-full rounded-full bg-gradient-to-r from-amber-500 to-amber-300 transition-[width] duration-300 ease-out" />
+                  </ProgressTrack>
+                </Progress>
+                {nextPendingPreset && (
+                  <p className="truncate text-[11px] text-stone-400">
+                    Siguiente: <span className="text-stone-200">{nextPendingPreset.name}</span> (
+                    {nextPendingPreset.bpm} BPM)
+                  </p>
+                )}
+              </div>
+            </BorderGlow>
+          }
+        >
+          <RepertoireCard
+            todaySeconds={liveTodaySeconds}
+            dailyGoalMinutes={dailyGoalMinutes}
+            onChangeDailyGoal={handleChangeDailyGoal}
+            lists={repertoireLists}
+            activeListId={activeRepertoireListId}
+            onSelectList={handleSelectRepertoireList}
+            onCreateList={handleCreateRepertoireList}
+            onRenameList={handleRenameRepertoireList}
+            onDeleteList={handleDeleteRepertoireList}
+            currentBpm={bpm}
+            currentTimeSignature={timeSignature}
+            currentTopic={practice.studyTopic}
+            isMetronomePlaying={isPlaying}
+            onSavePreset={handleSaveRepertoirePreset}
+            onSelectPreset={handleSelectRepertoirePreset}
+            onTogglePresetDone={handleTogglePresetDone}
+            onUpdatePreset={handleUpdatePreset}
+            onDeletePreset={handleDeleteRepertoirePreset}
+            onResetDoneInActiveList={handleResetDoneInActiveList}
+          />
         </DraggableCard>
       </DndContext>
 

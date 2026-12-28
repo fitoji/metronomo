@@ -1,4 +1,14 @@
 import { connect, type Database } from '@tursodatabase/database-wasm/vite';
+import {
+  parseRepertoireLists,
+  readActiveRepertoireListId,
+  readDailyGoalMinutes,
+  readRepertoireLists,
+  writeActiveRepertoireListId,
+  writeDailyGoalMinutes,
+  writeRepertoireLists,
+  type RepertoireList,
+} from '@/lib/repertoire';
 
 const DB_FILENAME = 'metronomo-practice.db';
 export const DEFAULT_PRACTICE_USER = 'Invitado';
@@ -107,6 +117,15 @@ async function getDb(): Promise<Database> {
           `ALTER TABLE practice_sessions ADD COLUMN study_topic TEXT NOT NULL DEFAULT '';`
         );
       }
+      await db.exec(`
+        CREATE TABLE IF NOT EXISTS user_settings (
+          user_name TEXT NOT NULL DEFAULT 'Invitado',
+          setting_key TEXT NOT NULL,
+          setting_value TEXT NOT NULL,
+          updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+          PRIMARY KEY (user_name, setting_key)
+        );
+      `);
       return db;
     })().catch((error) => {
       dbPromise = null;
@@ -200,10 +219,75 @@ export async function listPracticeUsers(): Promise<string[]> {
   }
 }
 
+export type UserSettingsRecord = Record<string, unknown>;
+
+export async function getUserSettings(): Promise<UserSettingsRecord> {
+  const db = await getDb();
+  const userName = getActivePracticeUser();
+  const stmt = await db.prepare(
+    `SELECT setting_key, setting_value
+     FROM user_settings
+     WHERE user_name = ?`
+  );
+  const rows = (await stmt.all(userName)) as Array<{
+    setting_key?: string;
+    setting_value?: string;
+  }>;
+  const result: UserSettingsRecord = {};
+  for (const row of rows) {
+    if (typeof row.setting_key !== 'string' || typeof row.setting_value !== 'string') continue;
+    try {
+      result[row.setting_key] = JSON.parse(row.setting_value) as unknown;
+    } catch {
+      result[row.setting_key] = row.setting_value;
+    }
+  }
+  return result;
+}
+
+export async function setUserSetting(key: string, value: unknown): Promise<void> {
+  const db = await getDb();
+  const userName = getActivePracticeUser();
+  const stmt = await db.prepare(
+    `INSERT INTO user_settings (user_name, setting_key, setting_value, updated_at)
+     VALUES (?, ?, ?, datetime('now'))
+     ON CONFLICT(user_name, setting_key) DO UPDATE SET
+       setting_value = excluded.setting_value,
+       updated_at = excluded.updated_at`
+  );
+  await stmt.run(userName, key, JSON.stringify(value));
+}
+
+export async function setUserSettings(settings: UserSettingsRecord): Promise<void> {
+  const entries = Object.entries(settings).filter(
+    ([key, value]) => key.trim().length > 0 && value !== undefined
+  );
+  if (entries.length === 0) return;
+  const db = await getDb();
+  const userName = getActivePracticeUser();
+  const runBatch = db.transactionAsync(async (tx) => {
+    const stmt = await tx.prepare(
+      `INSERT INTO user_settings (user_name, setting_key, setting_value, updated_at)
+       VALUES (?, ?, ?, datetime('now'))
+       ON CONFLICT(user_name, setting_key) DO UPDATE SET
+         setting_value = excluded.setting_value,
+         updated_at = excluded.updated_at`
+    );
+    for (const [key, value] of entries) {
+      await stmt.run(userName, key, JSON.stringify(value));
+    }
+  });
+  await runBatch();
+}
+
 export interface PracticeBackupPayload {
   v: 1;
   user?: string;
   exportedAt: string;
+  dailyGoalMinutes?: number;
+  activeRepertoireListId?: string;
+  repertoireLists?: RepertoireList[];
+  settings?: UserSettingsRecord;
   sessions: Array<{
     started_at: string;
     ended_at: string;
@@ -211,6 +295,76 @@ export interface PracticeBackupPayload {
     pomodoros: number;
     study_topic?: string;
   }>;
+}
+
+export interface PracticeBackupExtras {
+  dailyGoalMinutes?: number;
+  activeRepertoireListId?: string;
+  repertoireLists?: RepertoireList[];
+  settings?: UserSettingsRecord;
+}
+
+export function parsePracticeBackupExtras(raw: string): PracticeBackupExtras {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (typeof parsed !== 'object' || parsed === null) return {};
+    const record = parsed as Record<string, unknown>;
+    if (record.v !== 1) return {};
+
+    const extras: PracticeBackupExtras = {};
+    if (
+      typeof record.dailyGoalMinutes === 'number' &&
+      Number.isFinite(record.dailyGoalMinutes) &&
+      record.dailyGoalMinutes >= 5 &&
+      record.dailyGoalMinutes <= 480
+    ) {
+      extras.dailyGoalMinutes = Math.round(record.dailyGoalMinutes);
+    }
+    if (typeof record.activeRepertoireListId === 'string' && record.activeRepertoireListId.trim()) {
+      extras.activeRepertoireListId = record.activeRepertoireListId;
+    }
+    const lists = parseRepertoireLists(record.repertoireLists);
+    if (lists) {
+      extras.repertoireLists = lists;
+    }
+    if (
+      typeof record.settings === 'object' &&
+      record.settings !== null &&
+      !Array.isArray(record.settings)
+    ) {
+      extras.settings = record.settings as UserSettingsRecord;
+    }
+    return extras;
+  } catch {
+    return {};
+  }
+}
+
+export function mergeRepertoireLists(
+  existing: RepertoireList[],
+  incoming: RepertoireList[]
+): RepertoireList[] {
+  const result = existing.map((list) => ({
+    ...list,
+    items: [...list.items],
+  }));
+
+  for (const incList of incoming) {
+    const target = result.find((l) => l.id === incList.id);
+    if (!target) {
+      result.push({ ...incList, items: [...incList.items] });
+      continue;
+    }
+    const existingItemIds = new Set(target.items.map((item) => item.id));
+    for (const item of incList.items) {
+      if (!existingItemIds.has(item.id)) {
+        existingItemIds.add(item.id);
+        target.items.push(item);
+      }
+    }
+  }
+
+  return result;
 }
 
 export function parsePracticeBackup(raw: string): PracticeBackupPayload['sessions'] | null {
@@ -263,11 +417,19 @@ export async function exportPracticeData(): Promise<PracticeBackupPayload> {
      ORDER BY started_at ASC`
   );
   const rows = (await stmt.all(userName)) as PracticeBackupPayload['sessions'];
+  const repertoireLists = readRepertoireLists(userName);
+  const activeRepertoireListId = readActiveRepertoireListId(userName, repertoireLists);
+  const dailyGoalMinutes = readDailyGoalMinutes(userName);
+  const settings = await getUserSettings();
 
   return {
     v: 1,
     user: userName,
     exportedAt: new Date().toISOString(),
+    dailyGoalMinutes,
+    activeRepertoireListId,
+    repertoireLists,
+    settings,
     sessions: rows,
   };
 }
@@ -321,6 +483,25 @@ export async function importPracticeData(raw: string): Promise<number> {
     }
   });
   await runImport();
+
+  const extras = parsePracticeBackupExtras(raw);
+  if (extras.dailyGoalMinutes !== undefined) {
+    writeDailyGoalMinutes(userName, extras.dailyGoalMinutes);
+  }
+  if (extras.repertoireLists) {
+    const merged = mergeRepertoireLists(readRepertoireLists(userName), extras.repertoireLists);
+    writeRepertoireLists(userName, merged);
+    if (
+      extras.activeRepertoireListId &&
+      merged.some((l) => l.id === extras.activeRepertoireListId)
+    ) {
+      writeActiveRepertoireListId(userName, extras.activeRepertoireListId);
+    }
+  }
+
+  if (extras.settings) {
+    await setUserSettings(extras.settings);
+  }
 
   return inserted;
 }

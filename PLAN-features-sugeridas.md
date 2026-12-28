@@ -79,15 +79,15 @@ Roadmap priorizado de mejoras para **Metrónomo**, manteniendo los principios de
 - **Descripción:** Permitir guardar combinaciones favoritas vinculadas al usuario activo (ej. *"Escala Do mayor · 108 BPM · 4/4"* o *"Estudio · 84 BPM · 12/8"*) para cargar tema de estudio, BPM y ritmo en un clic.
 - **Archivos:** `src/lib/practiceDb.ts`, `src/components/TempoPresets.tsx` (o nuevo componente), `src/App.tsx`.
 - **Criterio de hecho:**
-  - [ ] CRUD básico (crear, seleccionar, eliminar) guardado localmente por usuario.
-  - [ ] Exportación/importación incluida en el backup JSON.
+  - [x] CRUD básico (crear, seleccionar, eliminar) guardado localmente por usuario.
+  - [x] Exportación/importación incluida en el backup JSON.
 
 ### 3.3 Meta diaria de práctica
 - **Descripción:** Configurar un objetivo diario en minutos (ej. 30, 45 o 60 min) y mostrar una barra/anillo de progreso del día dentro de `PracticeStatsCard`.
 - **Archivos:** `src/lib/practiceStats.ts`, `src/components/PracticeStatsCard.tsx`, `src/components/SettingsDialog.tsx`.
 - **Criterio de hecho:**
-  - [ ] Cálculo de minutos practicados hoy desde `practice_sessions`.
-  - [ ] Indicador visual accesible con `@ui-sdk/react/progress`.
+  - [x] Cálculo de minutos practicados hoy desde `practice_sessions`.
+  - [x] Indicador visual accesible con `@ui-sdk/react/progress`.
 
 ---
 
@@ -97,7 +97,7 @@ Roadmap priorizado de mejoras para **Metrónomo**, manteniendo los principios de
 - **Descripción:** Opción de ejecutar 1 compás de cuenta previa antes de iniciar el conteo de práctica o sincronizar el inicio del metrónomo con el botón **Iniciar** del temporizador Pomodoro.
 - **Archivos:** `src/hooks/useMetronome.ts`, `src/hooks/usePracticeTimer.ts`, `src/App.tsx`.
 - **Criterio de hecho:**
-  - [ ] Toggle opcional en la UI para vincular metrónomo y temporizador de práctica.
+  - [x] Toggle opcional en la UI para vincular metrónomo y temporizador de práctica.
 
 ---
 
