@@ -27,6 +27,7 @@ function tick() {
     const beat = currentBeat;
     const bar = currentBar;
     const leadMs = Math.max(0, (nextNoteTime - now) * 1000);
+    const targetEpochMs = performance.timeOrigin + nextNoteTime * 1000;
     const secondsPerBeat = 60 / bpm / subdivisions;
     nextNoteTime += secondsPerBeat;
     currentBeat = (currentBeat + 1) % beatsPerBar;
@@ -34,7 +35,7 @@ function tick() {
       currentBar += 1;
     }
 
-    post({ type: 'tick', beat, bar, leadMs });
+    post({ type: 'tick', beat, bar, leadMs, targetEpochMs, subdivisions });
   }
 }
 

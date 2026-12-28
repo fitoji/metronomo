@@ -7,7 +7,13 @@ import {
 import MetronomeWorker from '@/worker/metronome.worker?worker';
 import type { WorkerRequest, WorkerResponse } from '@/worker/protocol';
 
-export type BeatEvent = { beat: number; bar: number; leadMs: number };
+export type BeatEvent = {
+  beat: number;
+  bar: number;
+  leadMs: number;
+  targetTimeMs: number;
+  isSubdivision: boolean;
+};
 
 export function useMetronome(onTick: (event: BeatEvent) => void) {
   const [isPlaying, setIsPlaying] = useState(false);
@@ -25,7 +31,21 @@ export function useMetronome(onTick: (event: BeatEvent) => void) {
     worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
       const data = event.data;
       if (data.type === 'tick') {
-        onTickRef.current({ beat: data.beat, bar: data.bar ?? 0, leadMs: data.leadMs });
+        const targetTimeMs =
+          typeof data.targetEpochMs === 'number'
+            ? data.targetEpochMs - performance.timeOrigin
+            : performance.now() + data.leadMs;
+        const isSubdivision =
+          typeof data.subdivisions === 'number' && data.subdivisions > 1
+            ? data.beat % data.subdivisions !== 0
+            : false;
+        onTickRef.current({
+          beat: data.beat,
+          bar: data.bar ?? 0,
+          leadMs: data.leadMs,
+          targetTimeMs,
+          isSubdivision,
+        });
       } else if (data.type === 'stopped') {
         setIsPlaying(false);
       } else if (data.type === 'started') {

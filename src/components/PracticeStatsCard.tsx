@@ -5,10 +5,11 @@ import BorderGlow from '@/components/BorderGlow';
 import Magnet from '@/components/Magnet';
 import { InvalidPracticeBackupError } from '@/lib/practiceDb';
 import { formatDuration } from '@/hooks/usePracticeTimer';
-import { formatStartTime, type PracticeStatsSummary } from '@/lib/practiceStats';
+import { formatStartTime, type MidiStatsSummary, type PracticeStatsSummary } from '@/lib/practiceStats';
 
 interface PracticeStatsCardProps {
   stats: PracticeStatsSummary;
+  midiStats?: MidiStatsSummary;
   liveTotalSeconds: number;
   livePomodoros: number;
   onExportDb: () => Promise<void>;
@@ -17,6 +18,7 @@ interface PracticeStatsCardProps {
 
 export function PracticeStatsCard({
   stats,
+  midiStats,
   liveTotalSeconds,
   livePomodoros,
   onExportDb,
@@ -169,6 +171,34 @@ export function PracticeStatsCard({
         <p className="text-xs text-center text-stone-500 py-1">
           Aún no hay sesiones guardadas. Inicia una práctica para ver tu historial.
         </p>
+      )}
+
+      {midiStats && midiStats.totalSessions > 0 && (
+        <div className="mt-4 pt-3 border-t border-stone-800/70 space-y-2">
+          <p className="text-[11px] font-medium uppercase tracking-wider text-stone-500">
+            Precisión USB MIDI ({midiStats.totalSessions} sesión{midiStats.totalSessions === 1 ? '' : 'es'})
+          </p>
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div className="rounded-xl border border-stone-800/70 bg-stone-950/40 p-2">
+              <p className="text-[10px] text-stone-400">Precisión</p>
+              <p className="text-sm font-bold tabular-nums text-amber-300">
+                {midiStats.avgAccuracyPct}%
+              </p>
+            </div>
+            <div className="rounded-xl border border-stone-800/70 bg-stone-950/40 p-2">
+              <p className="text-[10px] text-stone-400">Media</p>
+              <p className="text-sm font-bold tabular-nums text-stone-100">
+                {midiStats.avgOffsetMs > 0 ? `+${midiStats.avgOffsetMs}` : midiStats.avgOffsetMs} ms
+              </p>
+            </div>
+            <div className="rounded-xl border border-stone-800/70 bg-stone-950/40 p-2">
+              <p className="text-[10px] text-stone-400">Ataques</p>
+              <p className="text-sm font-bold tabular-nums text-stone-100">
+                {midiStats.totalNotesEvaluated}
+              </p>
+            </div>
+          </div>
+        </div>
       )}
 
       <div className="mt-4 pt-4 border-t border-stone-800/80 flex items-center gap-2">

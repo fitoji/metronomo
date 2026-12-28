@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import {
+  CARD_GAP_PX,
+  clampCardGap,
   clampCardWidth,
   clampPoint,
   clearStoredCardWidths,
@@ -53,7 +55,14 @@ const ZERO_LAYOUT: CardLayoutMap = {
   midi: { x: 0, y: 0 },
 };
 
-export function useCardLayout(containerRef: RefObject<HTMLDivElement | null>): UseCardLayoutResult {
+export function useCardLayout(
+  containerRef: RefObject<HTMLDivElement | null>,
+  cardGap: number = CARD_GAP_PX
+): UseCardLayoutResult {
+  const safeGap = clampCardGap(cardGap);
+  const safeGapRef = useRef(safeGap);
+  safeGapRef.current = safeGap;
+
   const cardElementsRef = useRef<Record<CardId, HTMLElement | null>>({
     metronome: null,
     pomodoro: null,
@@ -121,8 +130,9 @@ export function useCardLayout(containerRef: RefObject<HTMLDivElement | null>): U
           metronome: clampPoint(stored.metronome, cardSizes.metronome, containerSize),
           pomodoro: clampPoint(stored.pomodoro, cardSizes.pomodoro, containerSize),
           repertoire: clampPoint(stored.repertoire, cardSizes.repertoire, containerSize),
+          midi: clampPoint(stored.midi, cardSizes.midi, containerSize),
         }
-      : computeDefaultLayout(containerSize, cardSizes);
+      : computeDefaultLayout(containerSize, cardSizes, safeGapRef.current);
 
     setPositions(initial);
     setIsReady(true);
@@ -139,6 +149,7 @@ export function useCardLayout(containerRef: RefObject<HTMLDivElement | null>): U
         metronome: clampPoint(prev.metronome, cardSizes.metronome, containerSize),
         pomodoro: clampPoint(prev.pomodoro, cardSizes.pomodoro, containerSize),
         repertoire: clampPoint(prev.repertoire, cardSizes.repertoire, containerSize),
+        midi: clampPoint(prev.midi, cardSizes.midi, containerSize),
       }));
     };
 
@@ -172,7 +183,8 @@ export function useCardLayout(containerRef: RefObject<HTMLDivElement | null>): U
           { x: prev[id].x + delta.x, y: prev[id].y + delta.y },
           prev,
           cardSizes,
-          containerSize
+          containerSize,
+          safeGapRef.current
         );
         const next = { ...prev, [id]: resolved };
         schedulePersist(next);
@@ -209,7 +221,7 @@ export function useCardLayout(containerRef: RefObject<HTMLDivElement | null>): U
     (id: CardId) => {
       resetCardWidth(id);
       const { containerSize, cardSizes } = measureSizes();
-      const defaults = computeDefaultLayout(containerSize, cardSizes);
+      const defaults = computeDefaultLayout(containerSize, cardSizes, safeGapRef.current);
       setPositions((prev) => {
         const next = { ...prev, [id]: defaults[id] };
         schedulePersist(next);
@@ -228,7 +240,7 @@ export function useCardLayout(containerRef: RefObject<HTMLDivElement | null>): U
     clearStoredCardWidths();
     setWidths({});
     const { containerSize, cardSizes } = measureSizes();
-    setPositions(computeDefaultLayout(containerSize, cardSizes));
+    setPositions(computeDefaultLayout(containerSize, cardSizes, safeGapRef.current));
   }, [measureSizes]);
 
   return {

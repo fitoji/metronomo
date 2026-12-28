@@ -597,6 +597,15 @@ test('metronome timbre and volume can be configured in settings and persist', as
     expect(screen.getByTestId('metronome-volume-value').textContent).toBe('75%');
   });
   expect(window.localStorage.getItem('metronomo:volume:v1')).toBe('0.75');
+
+  const gapSlider = screen.getByRole('slider', { name: 'Separación mínima entre cards' });
+  expect(screen.getByTestId('card-gap-value').textContent).toBe('12 px');
+  gapSlider.focus();
+  await user.keyboard('{ArrowRight}');
+  await waitFor(() => {
+    expect(screen.getByTestId('card-gap-value').textContent).toBe('14 px');
+  });
+  expect(window.localStorage.getItem('metronomo:card-gap:v1')).toBe('14');
 });
 
 test('beat indicators cycle accents and Gap Trainer mutes silent bars visually', async () => {

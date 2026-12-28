@@ -76,9 +76,23 @@ describe('layout serialization and storage', () => {
       metronome: { x: 40, y: 80 },
       pomodoro: { x: 520, y: 120 },
       repertoire: { x: 960, y: 120 },
+      midi: { x: 40, y: 420 },
     };
     const serialized = serializeLayout(cards);
     expect(parseStoredLayout(serialized)).toEqual(cards);
+  });
+
+  test('migrates v1 stored layouts missing midi or repertoire coordinates', () => {
+    const legacy = JSON.stringify({
+      v: 1,
+      cards: { metronome: { x: 100, y: 50 }, pomodoro: { x: 540, y: 50 } },
+    });
+    expect(parseStoredLayout(legacy)).toEqual({
+      metronome: { x: 100, y: 50 },
+      pomodoro: { x: 540, y: 50 },
+      repertoire: { x: 540, y: 74 },
+      midi: { x: 100, y: 74 },
+    });
   });
 
   test('returns null on corrupted JSON, unknown version, or invalid points', () => {
@@ -108,7 +122,12 @@ describe('layout serialization and storage', () => {
     expect(readStoredLayout(throwingStorage)).toBeNull();
     expect(() =>
       writeStoredLayout(
-        { metronome: { x: 0, y: 0 }, pomodoro: { x: 10, y: 10 }, repertoire: { x: 20, y: 20 } },
+        {
+          metronome: { x: 0, y: 0 },
+          pomodoro: { x: 10, y: 10 },
+          repertoire: { x: 20, y: 20 },
+          midi: { x: 30, y: 30 },
+        },
         throwingStorage
       )
     ).not.toThrow();
@@ -122,11 +141,13 @@ describe('snapAndAvoidOverlap', () => {
     metronome: { width: 400, height: 400 },
     pomodoro: { width: 400, height: 400 },
     repertoire: { width: 340, height: 360 },
+    midi: { width: 0, height: 0 },
   };
   const positions = {
     metronome: { x: 100, y: 100 },
     pomodoro: { x: 524, y: 100 },
     repertoire: { x: 948, y: 100 },
+    midi: { x: 100, y: 524 },
   };
 
   test('magnetically snaps near another card edge with standard gap', () => {

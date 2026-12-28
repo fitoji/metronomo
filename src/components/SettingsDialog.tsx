@@ -18,8 +18,9 @@ import {
 } from '@ui-sdk/react/slider';
 import { Switch, SwitchThumb } from '@ui-sdk/react/switch';
 import { Toggle, ToggleGroup } from '@ui-sdk/react/toggle';
-import { Bell, Check, Music, Settings, User, Volume2, X } from 'lucide-react';
+import { Bell, Check, LayoutGrid, Music, Settings, User, Volume2, X } from 'lucide-react';
 import Magnet from '@/components/Magnet';
+import { CARD_GAP_PX, MAX_CARD_GAP_PX, MIN_CARD_GAP_PX } from '@/lib/layout';
 import {
   DEFAULT_METRONOME_SOUND,
   DEFAULT_METRONOME_VOLUME,
@@ -38,6 +39,8 @@ export interface SettingsDialogProps {
   onChangeMetronomeSound?: (sound: MetronomeSound) => void;
   metronomeVolume?: number;
   onChangeMetronomeVolume?: (volume: number) => void;
+  cardGap?: number;
+  onChangeCardGap?: (gap: number) => void;
 }
 
 export function SettingsDialog({
@@ -50,6 +53,8 @@ export function SettingsDialog({
   onChangeMetronomeSound,
   metronomeVolume = DEFAULT_METRONOME_VOLUME,
   onChangeMetronomeVolume,
+  cardGap = CARD_GAP_PX,
+  onChangeCardGap,
 }: SettingsDialogProps) {
   const [open, setOpen] = useState(false);
   const [draftName, setDraftName] = useState(activeUser);
@@ -233,6 +238,45 @@ export function SettingsDialog({
                     <SliderIndicator className="h-full rounded-full bg-amber-400" />
                     <SliderThumb
                       aria-label="Volumen del metrónomo"
+                      className="block h-5 w-5 -translate-x-1/2 rounded-full border-2 border-amber-300 bg-stone-950 shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+                    />
+                  </SliderTrack>
+                </SliderControl>
+              </Slider>
+            </div>
+          )}
+
+          {onChangeCardGap && (
+            <div className="space-y-2 border-t border-stone-800/80 pt-4">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <LayoutGrid className="h-4 w-4 text-amber-300" aria-hidden="true" />
+                  <p className="text-xs font-medium text-stone-200">
+                    Separación mínima entre cards
+                  </p>
+                </div>
+                <span
+                  data-testid="card-gap-value"
+                  className="text-xs font-semibold tabular-nums text-amber-300"
+                >
+                  {cardGap} px
+                </span>
+              </div>
+              <Slider
+                min={MIN_CARD_GAP_PX}
+                max={MAX_CARD_GAP_PX}
+                step={2}
+                value={cardGap}
+                onValueChange={(next) => {
+                  const val = Array.isArray(next) ? next[0] : next;
+                  onChangeCardGap(val);
+                }}
+              >
+                <SliderControl className="relative flex h-7 w-full touch-none items-center select-none">
+                  <SliderTrack className="relative h-2 w-full rounded-full bg-stone-800">
+                    <SliderIndicator className="h-full rounded-full bg-amber-400" />
+                    <SliderThumb
+                      aria-label="Separación mínima entre cards"
                       className="block h-5 w-5 -translate-x-1/2 rounded-full border-2 border-amber-300 bg-stone-950 shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
                     />
                   </SliderTrack>

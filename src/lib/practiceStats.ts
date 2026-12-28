@@ -1,4 +1,4 @@
-import type { PracticeSessionRow } from '@/lib/practiceDb';
+import type { MidiSessionRow, PracticeSessionRow } from '@/lib/practiceDb';
 
 export interface DailyPracticeStat {
   dateKey: string;
@@ -133,5 +133,45 @@ export function computePracticeStats(
     todayPomodoros: todayEntry?.pomodoros ?? 0,
     todaySeconds: todayEntry?.totalSeconds ?? 0,
     recentDays,
+  };
+}
+
+export interface MidiStatsSummary {
+  totalSessions: number;
+  avgAccuracyPct: number;
+  avgOffsetMs: number;
+  totalNotesEvaluated: number;
+}
+
+export type MidiSessionLike = Pick<
+  MidiSessionRow,
+  'accuracy_pct' | 'avg_offset_ms' | 'notes_evaluated'
+>;
+
+export function computeMidiStats(sessions: MidiSessionLike[]): MidiStatsSummary {
+  if (sessions.length === 0) {
+    return {
+      totalSessions: 0,
+      avgAccuracyPct: 0,
+      avgOffsetMs: 0,
+      totalNotesEvaluated: 0,
+    };
+  }
+
+  let totalAccuracy = 0;
+  let totalOffset = 0;
+  let totalNotes = 0;
+
+  for (const session of sessions) {
+    totalAccuracy += session.accuracy_pct;
+    totalOffset += session.avg_offset_ms;
+    totalNotes += session.notes_evaluated;
+  }
+
+  return {
+    totalSessions: sessions.length,
+    avgAccuracyPct: Math.round(totalAccuracy / sessions.length),
+    avgOffsetMs: Math.round(totalOffset / sessions.length),
+    totalNotesEvaluated: totalNotes,
   };
 }

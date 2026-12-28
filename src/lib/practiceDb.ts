@@ -85,6 +85,27 @@ export interface SavePracticeSessionInput {
   studyTopic?: string;
 }
 
+export interface MidiSessionRow {
+  id: number;
+  user_name: string;
+  bpm: number;
+  avg_offset_ms: number;
+  std_dev_ms: number;
+  accuracy_pct: number;
+  notes_evaluated: number;
+  repertoire_item_id: string | null;
+  created_at: string;
+}
+
+export interface SaveMidiSessionInput {
+  bpm: number;
+  avgOffsetMs: number;
+  stdDevMs: number;
+  accuracyPct: number;
+  notesEvaluated: number;
+  repertoireItemId?: string | null;
+}
+
 let dbPromise: Promise<Database> | null = null;
 
 async function getDb(): Promise<Database> {
@@ -124,6 +145,17 @@ async function getDb(): Promise<Database> {
           setting_value TEXT NOT NULL,
           updated_at TEXT NOT NULL DEFAULT (datetime('now')),
           PRIMARY KEY (user_name, setting_key)
+        );
+        CREATE TABLE IF NOT EXISTS midi_sessions (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_name TEXT NOT NULL DEFAULT 'Invitado',
+          bpm INTEGER NOT NULL,
+          avg_offset_ms INTEGER NOT NULL,
+          std_dev_ms INTEGER NOT NULL,
+          accuracy_pct INTEGER NOT NULL,
+          notes_evaluated INTEGER NOT NULL,
+          repertoire_item_id TEXT,
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
         );
       `);
       return db;
@@ -200,6 +232,39 @@ export async function listPracticeSessions(
   const rows = (await stmt.all(userName, limit)) as PracticeSessionRow[];
 
   return rows;
+}
+
+export async function saveMidiSession(input: SaveMidiSessionInput): Promise<number> {
+  const db = await getDb();
+  const userName = getActivePracticeUser();
+  const stmt = await db.prepare(
+    `INSERT INTO midi_sessions (
+      user_name, bpm, avg_offset_ms, std_dev_ms, accuracy_pct, notes_evaluated, repertoire_item_id
+    ) VALUES (?, ?, ?, ?, ?, ?, ?)`
+  );
+  const info = await stmt.run(
+    userName,
+    Math.round(input.bpm),
+    Math.round(input.avgOffsetMs),
+    Math.round(input.stdDevMs),
+    Math.max(0, Math.min(100, Math.round(input.accuracyPct))),
+    Math.max(0, Math.round(input.notesEvaluated)),
+    input.repertoireItemId ?? null
+  );
+  return Number(info.lastInsertRowid);
+}
+
+export async function listMidiSessions(limit = 30): Promise<MidiSessionRow[]> {
+  const db = await getDb();
+  const userName = getActivePracticeUser();
+  const stmt = await db.prepare(
+    `SELECT id, user_name, bpm, avg_offset_ms, std_dev_ms, accuracy_pct, notes_evaluated, repertoire_item_id, created_at
+     FROM midi_sessions
+     WHERE user_name = ?
+     ORDER BY created_at DESC
+     LIMIT ?`
+  );
+  return (await stmt.all(userName, limit)) as MidiSessionRow[];
 }
 
 export async function listPracticeUsers(): Promise<string[]> {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { computePracticeStats } from '@/lib/practiceStats';
+import { computeMidiStats, computePracticeStats } from '@/lib/practiceStats';
 
 describe('computePracticeStats', () => {
   test('aggregates totals, active days, streak, and recent days', () => {
@@ -60,6 +60,29 @@ describe('computePracticeStats', () => {
       todayPomodoros: 0,
       todaySeconds: 0,
       recentDays: [],
+    });
+  });
+});
+
+describe('computeMidiStats', () => {
+  test('aggregates MIDI accuracy, offset, and evaluated notes', () => {
+    expect(computeMidiStats([])).toEqual({
+      totalSessions: 0,
+      avgAccuracyPct: 0,
+      avgOffsetMs: 0,
+      totalNotesEvaluated: 0,
+    });
+
+    expect(
+      computeMidiStats([
+        { accuracy_pct: 80, avg_offset_ms: -10, notes_evaluated: 20 },
+        { accuracy_pct: 90, avg_offset_ms: 4, notes_evaluated: 30 },
+      ])
+    ).toEqual({
+      totalSessions: 2,
+      avgAccuracyPct: 85,
+      avgOffsetMs: -3,
+      totalNotesEvaluated: 50,
     });
   });
 });

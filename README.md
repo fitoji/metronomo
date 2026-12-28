@@ -9,6 +9,17 @@ Metrónomo de precisión con escala Mälzel (`50`–`190` BPM), temporizador Pom
 - **Base de datos local-first:** SQLite en el navegador con `@tursodatabase/database-wasm` (OPFS) y perfiles locales sin contraseñas, con respaldo en JSON (**Descargar DB** / **Cargar DB**).
 - **PWA offline:** Service Worker con Workbox (`vite-plugin-pwa`) que precachea la app y el binario `.wasm` de Turso, aviso de actualización, indicador de modo sin conexión y *Screen Wake Lock* durante la práctica.
 
+## Conexión Piano MIDI (Bluetooth y USB en macOS)
+
+### Bluetooth Audio vs. Bluetooth MIDI en el Roland FP-30X
+
+El **Roland FP-30X** tiene dos perfiles Bluetooth separados:
+
+- **Bluetooth Audio (v3.0):** aparece como **`FP-30X Audio`** en *Ajustes del Sistema → Bluetooth* de macOS y sirve para enviar audio del Mac mini M4 a los altavoces del piano.
+- **Bluetooth MIDI (v4.0 BLE):** aparece como **`FP-30X MIDI`**, pero en macOS **no** se empareja desde *Ajustes del Sistema*, sino desde **Configuración de Audio MIDI → Ventana → Mostrar estudio MIDI → icono Bluetooth**.
+  - Si no aparece, mantén pulsado **`[Function]` + tecla `A0`** (la nota más grave) para activar Bluetooth MIDI en el piano.
+  - *(Nota: para evaluar sincronización al milisegundo en la app, el cable **USB** sigue siendo más preciso que BLE MIDI, pero ambos aparecen como puertos MIDI en Chrome, Edge, Brave, Opera y Firefox; Safari no soporta Web MIDI).*
+
 ## Requisitos y scripts
 
 ```bash

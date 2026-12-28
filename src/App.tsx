@@ -13,7 +13,7 @@ import { restrictToParentElement } from '@dnd-kit/modifiers';
 import { Button } from '@ui-sdk/react/button';
 import { Progress, ProgressIndicator, ProgressTrack } from '@ui-sdk/react/progress';
 import { Switch, SwitchThumb } from '@ui-sdk/react/switch';
-import { Play, Square, Minus, Plus, Timer, Pause, RotateCcw, Check, BarChart3, BookOpen, Download, RefreshCw, Volume2, VolumeX, WifiOff } from 'lucide-react';
+import { Play, Square, Minus, Plus, Timer, Pause, RotateCcw, Check, BarChart3, BookOpen, Download, Piano, RefreshCw, Volume2, VolumeX, WifiOff } from 'lucide-react';
 import BorderGlow from '@/components/BorderGlow';
 import CountUp from '@/components/CountUp';
 import { DraggableCard, freePositionCoordinates } from '@/components/DraggableCard';
@@ -22,6 +22,7 @@ import ParticleRays from '@/components/ParticleRays';
 import { TempoPresets } from '@/components/TempoPresets';
 import { ShortcutsPopover } from '@/components/ShortcutsPopover';
 import { RepertoireCard } from '@/components/RepertoireCard';
+import { MidiPracticeCard } from '@/components/MidiPracticeCard';
 import {
   BeatIndicators,
   defaultAccentsForSignature,
@@ -44,10 +45,11 @@ const SettingsDialog = lazy(() =>
 );
 import { useCardLayout } from '@/hooks/useCardLayout';
 import { useMetronome, type BeatEvent } from '@/hooks/useMetronome';
+import { useMidiInput } from '@/hooks/useMidiInput';
 import { usePracticeTimer, formatDuration, POMODORO_LONG_MINUTES, POMODORO_MINUTES } from '@/hooks/usePracticeTimer';
 import { usePwa } from '@/hooks/usePwa';
 import { useWakeLock } from '@/hooks/useWakeLock';
-import type { CardId } from '@/lib/layout';
+import { CARD_GAP_PX, clampCardGap, type CardId } from '@/lib/layout';
 import {
   exportPracticeData,
   getActivePracticeUser,
@@ -55,15 +57,31 @@ import {
   getStoredPracticeUsers,
   getUserSettings,
   importPracticeData,
+  listMidiSessions,
   listPracticeSessions,
   listPracticeUsers,
+  saveMidiSession,
   savePracticeSession,
   setActivePracticeUser,
   setUserSetting,
   type SavePracticeSessionInput,
   type UserSettingsRecord,
 } from '@/lib/practiceDb';
-import { computePracticeStats, type PracticeStatsSummary } from '@/lib/practiceStats';
+import {
+  computeMidiStats,
+  computePracticeStats,
+  type MidiStatsSummary,
+  type PracticeStatsSummary,
+} from '@/lib/practiceStats';
+import {
+  evaluateNoteOnset,
+  shouldClusterOnset,
+  summarizeRhythmSession,
+  type BeatTarget,
+  type RhythmEvaluation,
+  type RhythmGridMode,
+  type RhythmSessionStats,
+} from '@/lib/rhythmEval';
 import {
   readActiveRepertoireListId,
   readDailyGoalMinutes,
@@ -103,6 +121,18 @@ const COUNT_IN_STORAGE_KEY = 'metronomo:count-in:v1';
 const TOOLBAR_ORDER_STORAGE_KEY = 'metronomo:toolbar-order:v1';
 const MINIMIZED_CARDS_STORAGE_KEY = 'metronomo:minimized-cards:v1';
 const PRESETS_MINIMIZED_STORAGE_KEY = 'metronomo:presets-minimized:v1';
+const CARD_GAP_STORAGE_KEY = 'metronomo:card-gap:v1';
+const MIDI_CALIBRATION_STORAGE_KEY = 'metronomo:midi-calibration-ms:v1';
+
+function readStoredCardGap(): number {
+  try {
+    const raw = window.localStorage.getItem(CARD_GAP_STORAGE_KEY);
+    if (raw === null) return CARD_GAP_PX;
+    return clampCardGap(Number(raw));
+  } catch {
+    return CARD_GAP_PX;
+  }
+}
 
 function readStoredPresetsMinimized(): boolean {
   try {
@@ -115,15 +145,16 @@ function readStoredPresetsMinimized(): boolean {
 function readStoredMinimizedCards(): Record<CardId, boolean> {
   try {
     const raw = window.localStorage.getItem(MINIMIZED_CARDS_STORAGE_KEY);
-    if (!raw) return { metronome: false, pomodoro: false, repertoire: false };
+    if (!raw) return { metronome: false, pomodoro: false, repertoire: false, midi: false };
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     return {
       metronome: Boolean(parsed?.metronome),
       pomodoro: Boolean(parsed?.pomodoro),
       repertoire: Boolean(parsed?.repertoire),
+      midi: Boolean(parsed?.midi),
     };
   } catch {
-    return { metronome: false, pomodoro: false, repertoire: false };
+    return { metronome: false, pomodoro: false, repertoire: false, midi: false };
   }
 }
 
@@ -202,9 +233,11 @@ function App() {
     readStoredMinimizedCards
   );
   const [presetsMinimized, setPresetsMinimized] = useState<boolean>(readStoredPresetsMinimized);
+  const [cardGap, setCardGap] = useState<number>(readStoredCardGap);
   const [saveError, setSaveError] = useState(false);
   const [showStats, setShowStats] = useState(false);
   const [stats, setStats] = useState<PracticeStatsSummary>(() => computePracticeStats([]));
+  const [midiStats, setMidiStats] = useState<MidiStatsSummary>(() => computeMidiStats([]));
   const shouldReduceMotion = useReducedMotion();
   const [activeUser, setActiveUser] = useState<string>(() => getActivePracticeUser());
   const [users, setUsers] = useState<string[]>(() => getStoredPracticeUsers());
@@ -234,6 +267,7 @@ function App() {
   const pomodoroSoundEnabledRef = useRef(pomodoroSoundEnabled);
   pomodoroSoundEnabledRef.current = pomodoroSoundEnabled;
   const timeSignatureRef = useRef<TimeSignature>('4/4');
+  const bpmRef = useRef<number>(120);
   const tapTimestampsRef = useRef<number[]>([]);
   const scheduledOscillatorsRef = useRef<Set<AudioScheduledSourceNode>>(new Set());
   const visualTimersRef = useRef<Set<number>>(new Set());
@@ -363,6 +397,7 @@ function App() {
         metronome: Boolean(m.metronome),
         pomodoro: Boolean(m.pomodoro),
         repertoire: Boolean(m.repertoire),
+        midi: Boolean(m.midi),
       };
       setMinimizedCards(nextMinimized);
       try {
@@ -378,6 +413,15 @@ function App() {
           PRESETS_MINIMIZED_STORAGE_KEY,
           settings.presetsMinimized ? '1' : '0'
         );
+      } catch {
+        // Ignore storage errors.
+      }
+    }
+    if (typeof settings.cardGap === 'number' && Number.isFinite(settings.cardGap)) {
+      const nextGap = clampCardGap(settings.cardGap);
+      setCardGap(nextGap);
+      try {
+        window.localStorage.setItem(CARD_GAP_STORAGE_KEY, String(nextGap));
       } catch {
         // Ignore storage errors.
       }
@@ -456,7 +500,7 @@ function App() {
     visualTimersRef.current.clear();
   }, []);
 
-  const handleTick = useCallback(({ beat, bar, leadMs }: BeatEvent) => {
+  const handleTick = useCallback(({ beat, bar, leadMs, targetTimeMs, isSubdivision }: BeatEvent) => {
     const ctx = audioCtxRef.current;
     if (!ctx || !playingRef.current) return;
 
@@ -464,6 +508,21 @@ function App() {
     // AudioContext clock so main-thread timer jitter does not shift the pulse.
     const leadSeconds = Math.max(0, leadMs) / 1000;
     const when = ctx.currentTime + leadSeconds;
+    const outputLatencyMs =
+      typeof ctx.outputLatency === 'number' && Number.isFinite(ctx.outputLatency)
+        ? ctx.outputLatency * 1000
+        : 0;
+    const { subdivisions } = TIME_SIGNATURE_CONFIG[timeSignatureRef.current];
+    const beatIntervalMs =
+      60000 / bpmRef.current / (rhythmGridModeRef.current === 'all' ? subdivisions : 1);
+    beatTargetsRef.current.push({
+      timeMs: targetTimeMs + outputLatencyMs + midiCalibrationOffsetRef.current,
+      isSubdivision,
+      beatIntervalMs,
+    });
+    if (beatTargetsRef.current.length > 32) {
+      beatTargetsRef.current.shift();
+    }
     const gapBars = gapPatternRef.current;
     const isGapBar = gapBars > 0 && bar % (gapBars + 1) === gapBars;
     const accent = beatAccentsRef.current[beat] ?? (beat === 0 ? 'accent' : 'normal');
@@ -504,6 +563,7 @@ function App() {
   const { isPlaying, bpm, timeSignature, start, stop, changeBpm, changeTimeSignature } =
     useMetronome(handleTick);
   timeSignatureRef.current = timeSignature;
+  bpmRef.current = bpm;
   const pwa = usePwa();
   useWakeLock(isPlaying || practice.status === 'running');
 
@@ -525,11 +585,29 @@ function App() {
       setActiveBeat(-1);
       setIsGapActive(false);
       clearScheduledClicks();
+      if (midi.status === 'connected' && rhythmDeltasRef.current.length >= 4) {
+        const summary = summarizeRhythmSession(
+          rhythmDeltasRef.current,
+          unmatchedCountRef.current
+        );
+        void saveMidiSession({
+          bpm,
+          avgOffsetMs: summary.avgOffsetMs,
+          stdDevMs: summary.stdDevMs,
+          accuracyPct: summary.accuracyPct,
+          notesEvaluated: summary.evaluatedCount,
+        })
+          .then(() => listMidiSessions(30))
+          .then((rows) => setMidiStats(computeMidiStats(rows)))
+          .catch(() => undefined);
+      }
       return;
     }
     if (!audioCtxRef.current) {
       audioCtxRef.current = new AudioContext();
     }
+    beatTargetsRef.current = [];
+    lastClusterStartRef.current = null;
     playingRef.current = true;
     void audioCtxRef.current.resume().catch(() => undefined);
     start();
@@ -710,8 +788,85 @@ function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  const handleChangeCardGap = useCallback((gap: number) => {
+    const clamped = clampCardGap(gap);
+    setCardGap(clamped);
+    try {
+      window.localStorage.setItem(CARD_GAP_STORAGE_KEY, String(clamped));
+    } catch {
+      // Ignore storage failures in restricted contexts.
+    }
+    void setUserSetting('cardGap', clamped).catch(() => undefined);
+  }, []);
+
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const layout = useCardLayout(containerRef);
+  const layout = useCardLayout(containerRef, cardGap);
+
+  const beatTargetsRef = useRef<BeatTarget[]>([]);
+  const rhythmDeltasRef = useRef<number[]>([]);
+  const unmatchedCountRef = useRef(0);
+  const lastClusterStartRef = useRef<number | null>(null);
+  const [rhythmGridMode, setRhythmGridMode] = useState<RhythmGridMode>('main');
+  const rhythmGridModeRef = useRef<RhythmGridMode>(rhythmGridMode);
+  rhythmGridModeRef.current = rhythmGridMode;
+
+  const [midiCalibrationOffsetMs, setMidiCalibrationOffsetMs] = useState<number>(() => {
+    try {
+      const raw = window.localStorage.getItem(MIDI_CALIBRATION_STORAGE_KEY);
+      const parsed = raw ? Number(raw) : 0;
+      return Number.isFinite(parsed) ? Math.max(-100, Math.min(100, parsed)) : 0;
+    } catch {
+      return 0;
+    }
+  });
+  const midiCalibrationOffsetRef = useRef(midiCalibrationOffsetMs);
+  midiCalibrationOffsetRef.current = midiCalibrationOffsetMs;
+
+  const [lastRhythmEval, setLastRhythmEval] = useState<RhythmEvaluation | null>(null);
+  const [rhythmStats, setRhythmStats] = useState<RhythmSessionStats>(() =>
+    summarizeRhythmSession([])
+  );
+
+  const handleChangeMidiCalibration = useCallback((offsetMs: number) => {
+    const clamped = Math.max(-100, Math.min(100, Math.round(offsetMs)));
+    setMidiCalibrationOffsetMs(clamped);
+    try {
+      window.localStorage.setItem(MIDI_CALIBRATION_STORAGE_KEY, String(clamped));
+    } catch {
+      // Ignore storage errors.
+    }
+  }, []);
+
+  const handleResetRhythmStats = useCallback(() => {
+    rhythmDeltasRef.current = [];
+    unmatchedCountRef.current = 0;
+    lastClusterStartRef.current = null;
+    setLastRhythmEval(null);
+    setRhythmStats(summarizeRhythmSession([]));
+  }, []);
+
+  const midi = useMidiInput({
+    onMidiEvent: (event) => {
+      if (event.type !== 'noteon' || !playingRef.current) return;
+      if (shouldClusterOnset(event.timestamp, lastClusterStartRef.current)) return;
+      lastClusterStartRef.current = event.timestamp;
+      const evaluation = evaluateNoteOnset(
+        event.timestamp,
+        beatTargetsRef.current,
+        rhythmGridModeRef.current
+      );
+      setLastRhythmEval(evaluation);
+      if (evaluation.deltaMs !== null) {
+        rhythmDeltasRef.current.push(evaluation.deltaMs);
+      } else {
+        unmatchedCountRef.current += 1;
+      }
+      setRhythmStats(
+        summarizeRhythmSession(rhythmDeltasRef.current, unmatchedCountRef.current)
+      );
+    },
+  });
+  const [midiCardVisible, setMidiCardVisible] = useState(false);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 8 } }),
@@ -928,13 +1083,15 @@ function App() {
   const handleImportDb = useCallback(
     async (raw: string) => {
       const inserted = await importPracticeData(raw);
-      const [summary, sessions, dbSettings] = await Promise.all([
+      const [summary, sessions, midiSessions, dbSettings] = await Promise.all([
         getPracticeSummary(),
         listPracticeSessions(200),
+        listMidiSessions(30).catch(() => []),
         getUserSettings().catch(() => ({})),
       ]);
       practice.hydrateSummary(summary);
       setStats(computePracticeStats(sessions));
+      setMidiStats(computeMidiStats(midiSessions));
       applyDbSettings(dbSettings);
       setDailyGoalMinutes(readDailyGoalMinutes(activeUser));
       const nextLists = readRepertoireLists(activeUser);
@@ -1585,6 +1742,7 @@ function App() {
               <Suspense fallback={null}>
                 <PracticeStatsCard
                   stats={stats}
+                  midiStats={midiStats}
                   liveTotalSeconds={practice.totalSeconds}
                   livePomodoros={practice.completedPomodoros}
                   onExportDb={handleExportDb}
@@ -1667,6 +1825,57 @@ function App() {
             onResetDoneInActiveList={handleResetDoneInActiveList}
           />
         </DraggableCard>
+
+        {midiCardVisible && (
+          <DraggableCard
+            id="midi"
+            label="piano MIDI"
+            position={layout.positions.midi}
+            isDesktop={layout.isDesktop}
+            isReady={layout.isReady}
+            registerRef={layout.setCardElement('midi')}
+            onResetCard={() => layout.resetCard('midi')}
+            customWidth={layout.widths.midi}
+            onResizeWidth={(w) => layout.setCardWidth('midi', w)}
+            onResetWidth={() => layout.resetCardWidth('midi')}
+            minimized={minimizedCards.midi}
+            onToggleMinimize={() => toggleMinimizeCard('midi')}
+            minimizedContent={
+              <BorderGlow
+                edgeSensitivity={25}
+                glowColor="40 90 68"
+                backgroundColor="#191613"
+                borderRadius={20}
+                glowRadius={28}
+                glowIntensity={0.9}
+                coneSpread={25}
+                animated
+                colors={['#fbbf24', '#f59e0b', '#fde68a']}
+              >
+                <div className="p-4 pr-20 flex items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-stone-100">Piano USB MIDI</span>
+                  <span className="text-amber-300 font-medium shrink-0">
+                    {midi.status === 'connected'
+                      ? `${Object.keys(midi.keyboard.pressedNotes).length} activas`
+                      : 'Desconectado'}
+                  </span>
+                </div>
+              </BorderGlow>
+            }
+          >
+            <MidiPracticeCard
+              midi={midi}
+              isMetronomePlaying={isPlaying}
+              rhythmStats={rhythmStats}
+              lastEvaluation={lastRhythmEval}
+              gridMode={rhythmGridMode}
+              onChangeGridMode={setRhythmGridMode}
+              calibrationOffsetMs={midiCalibrationOffsetMs}
+              onChangeCalibrationOffset={handleChangeMidiCalibration}
+              onResetRhythmStats={handleResetRhythmStats}
+            />
+          </DraggableCard>
+        )}
       </DndContext>
 
       <DndContext sensors={toolbarSensors} onDragEnd={handleToolbarDragEnd}>
@@ -1702,6 +1911,23 @@ function App() {
               </Button>
             </Magnet>
           )}
+
+          <Magnet padding={56} magnetStrength={3} tilt={11} scale={1.06}>
+            <Button
+              onClick={() => setMidiCardVisible((prev) => !prev)}
+              aria-label="Mostrar u ocultar Piano MIDI"
+              aria-pressed={midiCardVisible}
+              className={cn(
+                'inline-flex min-h-11 items-center gap-2 rounded-full border px-4 py-2 text-xs font-medium shadow-lg backdrop-blur-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60',
+                midiCardVisible || midi.status === 'connected'
+                  ? 'border-amber-400/40 bg-amber-400/15 text-amber-200 hover:bg-amber-400/25'
+                  : 'border-amber-200/15 bg-stone-900/80 text-stone-200 hover:border-amber-400/35 hover:text-amber-200'
+              )}
+            >
+              <Piano className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+              Piano MIDI
+            </Button>
+          </Magnet>
 
           {toolbarOrder.map((itemId) => {
             if (itemId === 'install') {
@@ -1758,6 +1984,8 @@ function App() {
                     onChangeMetronomeSound={handleChangeMetronomeSound}
                     metronomeVolume={metronomeVolume}
                     onChangeMetronomeVolume={handleChangeMetronomeVolume}
+                    cardGap={cardGap}
+                    onChangeCardGap={handleChangeCardGap}
                   />
                 </Suspense>
               </DraggableToolbarItem>

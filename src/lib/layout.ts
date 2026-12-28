@@ -22,9 +22,16 @@ export const CARD_WIDTHS_STORAGE_KEY = 'metronomo:card-widths:v1';
 export const LAYOUT_STORAGE_VERSION = 1;
 export const DESKTOP_BREAKPOINT_PX = 960;
 export const CARD_GAP_PX = 12;
+export const MIN_CARD_GAP_PX = 0;
+export const MAX_CARD_GAP_PX = 48;
 export const SNAP_THRESHOLD_PX = 18;
 export const MIN_CARD_WIDTH_PX = 280;
 export const MAX_CARD_WIDTH_PX = 640;
+
+export function clampCardGap(gap: number): number {
+  const safe = Number.isFinite(gap) ? gap : CARD_GAP_PX;
+  return Math.round(Math.min(Math.max(MIN_CARD_GAP_PX, safe), MAX_CARD_GAP_PX));
+}
 
 function isValidPoint(value: unknown): value is Point {
   if (typeof value !== 'object' || value === null) return false;

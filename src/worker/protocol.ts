@@ -5,6 +5,13 @@ export type WorkerRequest =
   | { type: 'setTimeSignature'; beatsPerBar: number; subdivisions?: number };
 
 export type WorkerResponse =
-  | { type: 'tick'; beat: number; bar: number; leadMs: number }
+  | {
+      type: 'tick';
+      beat: number;
+      bar: number;
+      leadMs: number;
+      targetEpochMs: number;
+      subdivisions: number;
+    }
   | { type: 'started' }
   | { type: 'stopped' };
