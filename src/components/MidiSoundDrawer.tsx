@@ -27,6 +27,8 @@ import {
   SliderTrack,
 } from '@ui-sdk/react/slider';
 import { BookmarkPlus, Check, ChevronDown, RotateCcw, Sliders, Star, Trash2, X } from 'lucide-react';
+import { StudioSelect } from '@/components/StudioSelect';
+import { StudioTooltip } from '@/components/StudioTooltip';
 import {
   CC_SLIDER_CONFIG,
   type UseMidiSoundStateResult,
@@ -146,56 +148,57 @@ export function MidiSoundDrawer({
           </div>
 
           <div className="flex items-center gap-1">
-            <Button
-              onClick={resetSoundControllers}
-              aria-label="Restaurar controladores MIDI"
-              title="Restaurar efectos"
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-stone-400 transition-colors hover:bg-stone-800 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
-            >
-              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-            </Button>
-            <DrawerClose
-              aria-label="Cerrar control de sonido"
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-stone-400 transition-colors hover:bg-stone-800 hover:text-stone-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-            </DrawerClose>
+            <StudioTooltip label="Restaurar efectos" side="bottom">
+              <Button
+                onClick={resetSoundControllers}
+                aria-label="Restaurar controladores MIDI"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-stone-400 transition-colors hover:bg-stone-800 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              </Button>
+            </StudioTooltip>
+            <StudioTooltip label="Cerrar (Esc)" side="bottom">
+              <DrawerClose
+                aria-label="Cerrar control de sonido"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-stone-400 transition-colors hover:bg-stone-800 hover:text-stone-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </DrawerClose>
+            </StudioTooltip>
           </div>
         </div>
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
           <div className="flex items-center gap-2">
-            {midi.outputs.length > 0 ? (
-              <select
-                aria-label="Salida MIDI"
-                value={midi.selectedOutputId ?? ''}
-                onChange={(e) => midi.selectOutput(e.target.value)}
-                className="min-h-8 flex-1 min-w-0 rounded-xl border border-stone-700/80 bg-stone-900/90 px-2.5 py-1 text-[11px] text-stone-100 focus:border-amber-400/50 focus:outline-none"
-              >
-                {midi.outputs.map((device) => (
-                  <option key={device.id} value={device.id}>
-                    {device.name}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <span className="flex-1 text-[11px] text-stone-500">
-                Sin puertos de salida MIDI
-              </span>
-            )}
+            <div className="min-w-0 flex-1">
+              {midi.outputs.length > 0 ? (
+                <StudioSelect
+                  ariaLabel="Salida MIDI"
+                  value={midi.selectedOutputId ?? ''}
+                  onValueChange={(id) => midi.selectOutput(id)}
+                  options={midi.outputs.map((device) => ({
+                    value: device.id,
+                    label: device.name,
+                  }))}
+                />
+              ) : (
+                <span className="text-[11px] text-stone-500">
+                  Sin puertos de salida MIDI
+                </span>
+              )}
+            </div>
 
-            <select
-              aria-label="Canal de salida MIDI"
-              value={outputChannel}
-              onChange={(e) => onChangeOutputChannel(Number(e.target.value))}
-              className="min-h-8 rounded-xl border border-stone-700/80 bg-stone-900/90 px-2 py-1 text-[11px] text-stone-100 focus:border-amber-400/50 focus:outline-none"
-            >
-              {Array.from({ length: 16 }, (_, idx) => idx + 1).map((ch) => (
-                <option key={ch} value={ch}>
-                  Canal {ch}
-                </option>
-              ))}
-            </select>
+            <div className="w-28 shrink-0">
+              <StudioSelect
+                ariaLabel="Canal de salida MIDI"
+                value={String(outputChannel)}
+                onValueChange={(val) => onChangeOutputChannel(Number(val))}
+                options={Array.from({ length: 16 }, (_, idx) => {
+                  const ch = idx + 1;
+                  return { value: String(ch), label: `Canal ${ch}` };
+                })}
+              />
+            </div>
           </div>
 
           <div className="space-y-2">
@@ -288,35 +291,36 @@ export function MidiSoundDrawer({
                 </Combobox>
               </div>
 
-              <Button
-                onClick={() => {
-                  if (midi.activeToneId) {
-                    toggleFavoriteTone(midi.activeToneId);
+              <StudioTooltip label="Agregar o quitar de favoritos" side="left">
+                <Button
+                  onClick={() => {
+                    if (midi.activeToneId) {
+                      toggleFavoriteTone(midi.activeToneId);
+                    }
+                  }}
+                  disabled={!midi.activeToneId}
+                  aria-pressed={
+                    midi.activeToneId ? favoriteToneIds.includes(midi.activeToneId) : false
                   }
-                }}
-                disabled={!midi.activeToneId}
-                aria-pressed={
-                  midi.activeToneId ? favoriteToneIds.includes(midi.activeToneId) : false
-                }
-                aria-label="Marcar o desmarcar tono favorito"
-                title="Agregar o quitar de favoritos"
-                className={cn(
-                  'inline-flex min-h-9 min-w-9 items-center justify-center rounded-xl border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 disabled:opacity-40',
-                  midi.activeToneId && favoriteToneIds.includes(midi.activeToneId)
-                    ? 'border-amber-400/50 bg-amber-400/20 text-amber-300'
-                    : 'border-stone-700/80 bg-stone-900/80 text-stone-400 hover:border-amber-400/35 hover:text-amber-200'
-                )}
-              >
-                <Star
-                  className="h-3.5 w-3.5"
-                  fill={
+                  aria-label="Marcar o desmarcar tono favorito"
+                  className={cn(
+                    'inline-flex min-h-9 min-w-9 items-center justify-center rounded-xl border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 disabled:opacity-40',
                     midi.activeToneId && favoriteToneIds.includes(midi.activeToneId)
-                      ? 'currentColor'
-                      : 'none'
-                  }
-                  aria-hidden="true"
-                />
-              </Button>
+                      ? 'border-amber-400/50 bg-amber-400/20 text-amber-300'
+                      : 'border-stone-700/80 bg-stone-900/80 text-stone-400 hover:border-amber-400/35 hover:text-amber-200'
+                  )}
+                >
+                  <Star
+                    className="h-3.5 w-3.5"
+                    fill={
+                      midi.activeToneId && favoriteToneIds.includes(midi.activeToneId)
+                        ? 'currentColor'
+                        : 'none'
+                    }
+                    aria-hidden="true"
+                  />
+                </Button>
+              </StudioTooltip>
             </div>
 
             {favoriteToneIds.length > 0 && (
@@ -389,37 +393,34 @@ export function MidiSoundDrawer({
           </div>
 
           <div className="grid grid-cols-2 gap-2.5 border-t border-stone-800/70 pt-3">
-            <label className="space-y-1 text-[10px] text-stone-400">
+            <div className="space-y-1 text-[10px] text-stone-400">
               <span>Afinación (RPN #1)</span>
-              <select
-                aria-label="Afinación en Hz"
-                value={tuningHz}
-                onChange={(e) => setTuning(Number(e.target.value))}
-                className="min-h-8 w-full rounded-xl border border-stone-700/80 bg-stone-900/90 px-2 py-1 text-[11px] text-stone-100 focus:border-amber-400/50 focus:outline-none"
-              >
-                {FP30X_TUNING_PRESETS.map((preset) => (
-                  <option key={preset.hz} value={preset.hz}>
-                    {preset.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+              <StudioSelect
+                ariaLabel="Afinación en Hz"
+                value={String(tuningHz)}
+                onValueChange={(val) => setTuning(Number(val))}
+                options={FP30X_TUNING_PRESETS.map((preset) => ({
+                  value: String(preset.hz),
+                  label: preset.label,
+                }))}
+              />
+            </div>
 
-            <label className="space-y-1 text-[10px] text-stone-400">
+            <div className="space-y-1 text-[10px] text-stone-400">
               <span>Transposición (RPN #2)</span>
-              <select
-                aria-label="Transposición en semitonos"
-                value={transposeSemitones}
-                onChange={(e) => setTranspose(Number(e.target.value))}
-                className="min-h-8 w-full rounded-xl border border-stone-700/80 bg-stone-900/90 px-2 py-1 text-[11px] text-stone-100 focus:border-amber-400/50 focus:outline-none"
-              >
-                {Array.from({ length: 25 }, (_, idx) => idx - 12).map((st) => (
-                  <option key={st} value={st}>
-                    {st === 0 ? '0 st (Original)' : `${st > 0 ? `+${st}` : st} st`}
-                  </option>
-                ))}
-              </select>
-            </label>
+              <StudioSelect
+                ariaLabel="Transposición en semitonos"
+                value={String(transposeSemitones)}
+                onValueChange={(val) => setTranspose(Number(val))}
+                options={Array.from({ length: 25 }, (_, idx) => {
+                  const st = idx - 12;
+                  return {
+                    value: String(st),
+                    label: st === 0 ? '0 st (Original)' : `${st > 0 ? `+${st}` : st} st`,
+                  };
+                })}
+              />
+            </div>
           </div>
 
           <div className="space-y-2 border-t border-stone-800/70 pt-3">

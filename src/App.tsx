@@ -1492,6 +1492,8 @@ function App() {
                 onChangeParticlesMode={handleChangeParticlesMode}
                 borderGlowEnabled={borderGlowEnabled}
                 onToggleBorderGlow={handleToggleBorderGlow}
+                onExportDb={handleExportDb}
+                onImportDb={handleImportDb}
               />
             ),
           }}
@@ -1568,27 +1570,29 @@ function App() {
               />
             ),
             pomodoro: (
-              <div className="space-y-3">
-                <PomodoroPanel
-                  practice={practice}
-                  showStats={showStats}
-                  onToggleStats={() => setShowStats((open) => !open)}
-                  countInEnabled={countInEnabled}
-                  isCountingIn={isCountingIn}
-                  onToggleCountIn={handleToggleCountIn}
-                  onStartPractice={handleStartPractice}
-                  saveError={saveError}
-                  compact
-                />
+              <div className="flex h-full min-h-0 flex-row items-stretch">
+                <div className="min-w-0 flex-1 overflow-y-auto">
+                  <PomodoroPanel
+                    practice={practice}
+                    showStats={showStats}
+                    onToggleStats={() => setShowStats((open) => !open)}
+                    countInEnabled={countInEnabled}
+                    isCountingIn={isCountingIn}
+                    onToggleCountIn={handleToggleCountIn}
+                    onStartPractice={handleStartPractice}
+                    saveError={saveError}
+                    compact
+                  />
+                </div>
                 <AnimatePresence initial={false}>
                   {showStats && (
                     <motion.div
                       key="studio-practice-stats"
-                      initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -8 }}
-                      animate={shouldReduceMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
-                      exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
-                      transition={{ duration: shouldReduceMotion ? 0.1 : 0.2 }}
-                      className="px-4 pb-4"
+                      initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, x: -12 }}
+                      animate={shouldReduceMotion ? { opacity: 1 } : { opacity: 1, x: 0 }}
+                      exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, x: -8 }}
+                      transition={{ duration: shouldReduceMotion ? 0.1 : 0.2, ease: [0.22, 1, 0.36, 1] }}
+                      className="w-72 shrink-0 overflow-y-auto border-l border-stone-800/70 bg-stone-950/30"
                     >
                       <Suspense fallback={null}>
                         <PracticeStatsCard
@@ -1598,6 +1602,7 @@ function App() {
                           livePomodoros={practice.completedPomodoros}
                           onExportDb={handleExportDb}
                           onImportDb={handleImportDb}
+                          embedded
                         />
                       </Suspense>
                     </motion.div>
@@ -1849,11 +1854,12 @@ function App() {
           {showStats && (
             <motion.div
               key="practice-stats-card"
-              initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -12, scale: 0.97 }}
-              animate={shouldReduceMotion ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
-              exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -8, scale: 0.97 }}
-              transition={{ duration: shouldReduceMotion ? 0.1 : 0.24, ease: [0.22, 1, 0.36, 1] }}
-              style={{ transformOrigin: 'top center' }}
+              initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, x: -12, scale: 0.98 }}
+              animate={shouldReduceMotion ? { opacity: 1 } : { opacity: 1, x: 0, scale: 1 }}
+              exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, x: -8, scale: 0.98 }}
+              transition={{ duration: shouldReduceMotion ? 0.1 : 0.22, ease: [0.22, 1, 0.36, 1] }}
+              style={{ transformOrigin: 'left top' }}
+              className="mt-3 lg:mt-0 lg:absolute lg:left-[calc(100%+12px)] lg:top-0 lg:z-20 lg:w-80 lg:max-h-[calc(100dvh-5rem)] lg:overflow-y-auto"
             >
               <Suspense fallback={null}>
                 <PracticeStatsCard
@@ -2120,6 +2126,8 @@ function App() {
                     onChangeParticlesMode={handleChangeParticlesMode}
                     borderGlowEnabled={borderGlowEnabled}
                     onToggleBorderGlow={handleToggleBorderGlow}
+                    onExportDb={handleExportDb}
+                    onImportDb={handleImportDb}
                   />
                 </Suspense>
               </DraggableToolbarItem>

@@ -23,6 +23,8 @@ import {
 } from 'lucide-react';
 import { PianoKeyboard } from '@/components/PianoKeyboard';
 import { RHYTHM_VERDICT_LABEL } from '@/components/MidiRhythmPanel';
+import { StudioSelect } from '@/components/StudioSelect';
+import { StudioTooltip } from '@/components/StudioTooltip';
 import type { UseMidiInputResult } from '@/hooks/useMidiInput';
 import type { UsePianoViewportResult } from '@/hooks/usePianoViewport';
 import { detectChord, type DetectedChord } from '@/lib/chords';
@@ -193,35 +195,37 @@ export function PianoDock({
               ) : (
                 <div className="flex items-center gap-1">
                   {midi.inputs.length > 1 && (
-                    <select
-                      aria-label="Dispositivo MIDI"
-                      value={midi.selectedInputId ?? ''}
-                      onChange={(e) => midi.selectInput(e.target.value)}
-                      className="h-7 max-w-[160px] rounded-lg border border-stone-700/80 bg-stone-900/90 px-2 text-[11px] text-stone-200 focus:border-amber-400/50 focus:outline-none"
-                    >
-                      {midi.inputs.map((device) => (
-                        <option key={device.id} value={device.id}>
-                          {device.name}
-                        </option>
-                      ))}
-                    </select>
+                    <div className="w-40">
+                      <StudioSelect
+                        ariaLabel="Dispositivo MIDI"
+                        value={midi.selectedInputId ?? ''}
+                        onValueChange={(id) => midi.selectInput(id)}
+                        options={midi.inputs.map((device) => ({
+                          value: device.id,
+                          label: device.name,
+                        }))}
+                        className="h-7 min-h-7 rounded-lg px-2"
+                      />
+                    </div>
                   )}
-                  <Button
-                    onClick={midi.panic}
-                    aria-label="Limpiar notas MIDI"
-                    title="Limpiar notas colgadas"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-stone-800 bg-stone-900/80 text-stone-400 hover:border-amber-400/35 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
-                  >
-                    <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                  </Button>
-                  <Button
-                    onClick={midi.disconnect}
-                    aria-label="Desconectar piano"
-                    title="Desconectar piano"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-stone-800 bg-stone-900/80 text-stone-400 hover:border-red-400/40 hover:text-red-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
-                  >
-                    <PlugZap className="h-3 w-3" aria-hidden="true" />
-                  </Button>
+                  <StudioTooltip label="Limpiar notas colgadas" side="top">
+                    <Button
+                      onClick={midi.panic}
+                      aria-label="Limpiar notas MIDI"
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-stone-800 bg-stone-900/80 text-stone-400 hover:border-amber-400/35 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+                    >
+                      <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                    </Button>
+                  </StudioTooltip>
+                  <StudioTooltip label="Desconectar piano" side="top">
+                    <Button
+                      onClick={midi.disconnect}
+                      aria-label="Desconectar piano"
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-stone-800 bg-stone-900/80 text-stone-400 hover:border-red-400/40 hover:text-red-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+                    >
+                      <PlugZap className="h-3 w-3" aria-hidden="true" />
+                    </Button>
+                  </StudioTooltip>
                 </div>
               ))}
 
@@ -404,18 +408,20 @@ export function PianoDock({
               <span className="tabular-nums">{viewport.keySpan}</span>
             </Button>
 
-            <Button
-              onClick={onToggleCollapsed}
-              aria-label={collapsed ? 'Expandir teclado' : 'Colapsar teclado'}
-              aria-expanded={!collapsed}
-              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-stone-800 bg-stone-900/80 text-stone-400 transition-colors hover:border-amber-400/35 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
-            >
-              {collapsed ? (
-                <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
-              ) : (
-                <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-              )}
-            </Button>
+            <StudioTooltip label={collapsed ? 'Expandir teclado' : 'Colapsar teclado'} side="top">
+              <Button
+                onClick={onToggleCollapsed}
+                aria-label={collapsed ? 'Expandir teclado' : 'Colapsar teclado'}
+                aria-expanded={!collapsed}
+                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-stone-800 bg-stone-900/80 text-stone-400 transition-colors hover:border-amber-400/35 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+              >
+                {collapsed ? (
+                  <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+              </Button>
+            </StudioTooltip>
           </div>
         </div>
 

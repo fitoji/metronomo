@@ -698,6 +698,7 @@ test('repertoire card tracks daily goal and saves, loads, and deletes presets', 
   expect(screen.getByTestId('daily-goal-summary').textContent).toBe('0 / 120 min');
   expect(window.localStorage.getItem('metronomo:daily-goal:v1:invitado')).toBe('120');
 
+  await user.click(screen.getByRole('button', { name: 'Opciones de meta diaria' }));
   await user.click(screen.getByRole('button', { name: 'Meta diaria personalizada' }));
   const customInput = screen.getByLabelText('Minutos de meta personalizada');
   await user.clear(customInput);
@@ -706,6 +707,7 @@ test('repertoire card tracks daily goal and saves, loads, and deletes presets', 
   expect(screen.getByTestId('daily-goal-summary').textContent).toBe('0 / 90 min');
   expect(window.localStorage.getItem('metronomo:daily-goal:v1:invitado')).toBe('90');
 
+  await user.click(screen.getByRole('button', { name: 'Opciones de meta diaria' }));
   await user.click(screen.getByRole('button', { name: 'Meta de 60 minutos' }));
   expect(screen.getByTestId('daily-goal-summary').textContent).toBe('0 / 60 min');
   expect(window.localStorage.getItem('metronomo:daily-goal:v1:invitado')).toBe('60');
