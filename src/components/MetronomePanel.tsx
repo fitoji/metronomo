@@ -32,6 +32,7 @@ export interface MetronomePanelProps {
   onStepScale: (direction: 1 | -1) => void;
   onChangeBpm: (bpm: number) => void;
   compact?: boolean;
+  minimal?: boolean;
   className?: string;
 }
 
@@ -53,11 +54,124 @@ export function MetronomePanel({
   onStepScale,
   onChangeBpm,
   compact = false,
+  minimal = false,
   className,
 }: MetronomePanelProps) {
   const canDecrement = bpm > MIN_BPM;
   const canIncrement = bpm < MAX_BPM;
   const scaleIndex = MÄLZEL_SCALE.indexOf(bpm);
+
+  if (minimal) {
+    return (
+      <div
+        data-testid="metronome-minimal"
+        className={cn('flex h-full flex-col justify-between gap-4 p-4', className)}
+      >
+        <div className="space-y-4">
+          <BeatIndicators
+            timeSignature={timeSignature}
+            activeBeat={activeBeat}
+            accents={beatAccents}
+            onCycleAccent={onCycleBeatAccent}
+            gapPattern={gapPattern}
+            onCycleGapPattern={onCycleGapPattern}
+            isGapActive={isGapActive}
+          />
+
+          <div className="flex flex-col items-center gap-3">
+            <div className="flex items-center justify-center gap-2.5">
+              <Button
+                onClick={() => onStepScale(-1)}
+                disabled={isPlaying || !canDecrement}
+                aria-label="Bajar tempo"
+                className="tempo-step-btn flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-stone-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+              >
+                <Minus className="h-4 w-4" />
+              </Button>
+              <div className="text-center">
+                <span
+                  data-testid="bpm-value"
+                  className="block text-5xl font-bold leading-none tabular-nums tracking-tighter text-amber-400"
+                >
+                  <CountUp to={bpm} from={0} duration={0.45} easing="easeOut" trigger="load" />
+                </span>
+                <span className="text-[11px] font-medium text-stone-500">BPM</span>
+              </div>
+              <Button
+                onClick={() => onStepScale(1)}
+                disabled={isPlaying || !canIncrement}
+                aria-label="Subir tempo"
+                className="tempo-step-btn flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-stone-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+              >
+                <Plus className="h-4 w-4" />
+              </Button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
+              <Button
+                onClick={onCycleTimeSignature}
+                aria-label={`Cambiar ritmo: ${timeSignature}`}
+                data-testid="time-signature-button"
+                className="inline-flex items-center gap-1.5 rounded-full border border-stone-800 bg-stone-900/70 px-3 py-1 text-xs font-medium text-stone-400 transition-colors hover:border-amber-400/40 hover:text-stone-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+              >
+                <span className="font-semibold tabular-nums text-amber-400">{timeSignature}</span>
+              </Button>
+              <Button
+                onClick={onTapTempo}
+                disabled={isPlaying}
+                aria-label="Tap tempo"
+                data-testid="tap-tempo-button"
+                className="inline-flex items-center rounded-full border border-stone-800 bg-stone-900/70 px-3 py-1 text-xs font-medium text-stone-300 transition-colors hover:border-amber-400/40 hover:text-amber-300 disabled:opacity-40 data-[disabled]:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+              >
+                Tap
+              </Button>
+              <Button
+                onClick={onToggleMute}
+                aria-label={isMuted ? 'Activar sonido' : 'Silenciar metrónomo'}
+                aria-pressed={isMuted}
+                data-testid="mute-button"
+                className={cn(
+                  'inline-flex h-7 w-7 items-center justify-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60',
+                  isMuted
+                    ? 'border-red-500/40 bg-red-500/15 text-red-400 hover:bg-red-500/25'
+                    : 'border-stone-800 bg-stone-900/70 text-stone-400 hover:border-amber-400/40 hover:text-stone-200'
+                )}
+              >
+                {isMuted ? (
+                  <VolumeX className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        <Button
+          onClick={onPlayStop}
+          aria-label={isPlaying ? 'Detener metrónomo' : 'Iniciar metrónomo'}
+          className={cn(
+            'flex h-12 w-full items-center justify-center gap-2 rounded-2xl text-sm font-semibold transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300',
+            isPlaying
+              ? 'border border-red-500/30 bg-red-500/10 text-red-400 hover:bg-red-500/20'
+              : 'bg-amber-400 text-stone-950 shadow-lg shadow-amber-400/20 hover:bg-amber-300'
+          )}
+        >
+          {isPlaying ? (
+            <>
+              <Square className="h-4 w-4 fill-current" />
+              Detener
+            </>
+          ) : (
+            <>
+              <Play className="h-4 w-4 fill-current" />
+              Iniciar
+            </>
+          )}
+        </Button>
+      </div>
+    );
+  }
 
   return (
     <div className={cn(compact ? 'px-5 pt-4 pb-2' : 'p-8', className)}>

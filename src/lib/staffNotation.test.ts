@@ -53,6 +53,20 @@ describe('staffNotation', () => {
       displayMidi: 33,
       octaveShiftLabel: '8vb',
     });
+
+    // Strict keepInStaff (5 lines ± 2 ledger lines)
+    expect(foldMidiIntoComfortRange(36, 'treble', true)).toEqual({
+      displayMidi: 60,
+      octaveShiftLabel: '15mb',
+    });
+    expect(foldMidiIntoComfortRange(48, 'treble', true)).toEqual({
+      displayMidi: 60,
+      octaveShiftLabel: '8vb',
+    });
+    expect(foldMidiIntoComfortRange(72, 'bass', true)).toEqual({
+      displayMidi: 60,
+      octaveShiftLabel: '8va',
+    });
   });
 
   test('separates seconds and chromatic unisons with explicit natural sign', () => {

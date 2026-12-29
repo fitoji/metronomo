@@ -24,7 +24,13 @@ export function StudioWorkspace({
   const count = orderedActive.length;
 
   const isOnlyScore = count === 1 && orderedActive[0] === 'score';
+  const isFocusLayout =
+    topBar.activePreset === 'focus' &&
+    count === 2 &&
+    orderedActive.includes('metronome') &&
+    orderedActive.includes('score');
   const isReadingPair =
+    !isFocusLayout &&
     count === 2 &&
     orderedActive.includes('metronome') &&
     orderedActive.includes('score');
@@ -46,8 +52,9 @@ export function StudioWorkspace({
             'mx-auto flex min-h-0 w-full flex-col overflow-hidden bg-[#191613]/92 backdrop-blur-md lg:h-full',
             isOnlyScore && 'max-w-3xl',
             count === 1 && !isOnlyScore && 'max-w-md',
+            isFocusLayout && 'max-w-7xl',
             isReadingPair && 'max-w-6xl',
-            count === 2 && !isReadingPair && 'max-w-4xl',
+            count === 2 && !isFocusLayout && !isReadingPair && 'max-w-4xl',
             count === 3 && 'max-w-[1440px]',
             count === 4 && 'max-w-[1680px]',
             count >= 5 && 'max-w-[1800px]'
@@ -57,9 +64,10 @@ export function StudioWorkspace({
             className={cn(
               'grid min-h-0 flex-1 divide-y divide-stone-800/80 md:divide-y-0 md:divide-x',
               count === 1 && 'grid-cols-1',
+              isFocusLayout && 'grid-cols-1 md:grid-cols-[240px_1fr]',
               isReadingPair &&
                 'grid-cols-1 md:grid-cols-2 xl:grid-cols-[minmax(370px,0.9fr)_minmax(440px,1.35fr)]',
-              count === 2 && !isReadingPair && 'grid-cols-1 md:grid-cols-2',
+              count === 2 && !isFocusLayout && !isReadingPair && 'grid-cols-1 md:grid-cols-2',
               count === 3 &&
                 'grid-cols-1 md:grid-cols-2 xl:grid-cols-[minmax(360px,1.2fr)_minmax(290px,1fr)_minmax(310px,1.05fr)]',
               count === 4 && 'grid-cols-1 md:grid-cols-2 xl:grid-cols-4',

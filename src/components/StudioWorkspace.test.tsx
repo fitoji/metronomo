@@ -107,6 +107,7 @@ describe('StudioWorkspace', () => {
     await user.click(screen.getByRole('button', { name: 'Enfoque' }));
     expect(onSelectPreset).toHaveBeenCalledWith('focus');
 
+    await user.click(screen.getByRole('button', { name: 'Opciones del teclado' }));
     await user.click(screen.getByRole('button', { name: 'Mostrar 61 teclas' }));
     expect(viewport.setKeySpan).toHaveBeenCalledWith(61);
 

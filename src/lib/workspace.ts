@@ -30,8 +30,8 @@ export const STUDIO_PRESETS: readonly {
   label: string;
   panels: readonly StudioPanelId[];
 }[] = [
-  { id: 'focus', label: 'Enfoque', panels: ['metronome'] },
-  { id: 'reading', label: 'Lectura', panels: ['metronome', 'score'] },
+  { id: 'focus', label: 'Enfoque', panels: ['metronome', 'score'] },
+  { id: 'reading', label: 'Lectura', panels: ['metronome', 'score', 'sync'] },
   { id: 'session', label: 'Sesión', panels: ['metronome', 'pomodoro', 'repertoire'] },
   { id: 'piano', label: 'Piano y Ritmo', panels: ['metronome', 'sync'] },
 ];

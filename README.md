@@ -4,10 +4,36 @@ Metrónomo de precisión con escala Mälzel (`50`–`190` BPM), temporizador Pom
 
 ## Características principales
 
-- **Metrónomo de precisión:** Web Audio API + Web Worker dedicado (`src/worker/metronome.worker.ts`) con indicador visual de 4 tiempos y presets clásicos (`Largo` a `Presto`).
-- **Temporizador Pomodoro:** bloques de `25 min` (`×1`) o `50 min` (`×2`) con seguimiento de tema de estudio y tarjetas arrastrables en escritorio.
+- **Metrónomo de precisión:** Web Audio API + Web Worker dedicado (`src/worker/metronome.worker.ts`) con indicador visual de pulsos/acentos, *gap trainer*, *tap tempo*, silencio rápido, *count-in*, dial rotatorio (`CometDial`) y presets clásicos (`Largo` a `Presto`) en panel lateral desplegable hacia la derecha.
+- **Modo Estudio y Modo Libre:**
+  - **Modo Estudio (desktop, pantalla completa):** consola unificada con separadores finos, presets en 1 clic (**Enfoque** con metrónomo minimalista lateral + Atril central, **Lectura**, **Sesión** y **Piano y Ritmo**), toggles de paneles visibles, soporte de **Fullscreen API** y **Piano Dock** panorámico inferior.
+  - **Modo Libre:** tarjetas arrastrables y redimensionables con *snap* magnético, minimizado individual y reordenación; en móvil/tablet (`< 960 px`) se apilan en columna.
+- **Piano USB / BLE MIDI y Piano Dock panorámico:**
+  - Teclado adaptativo de **`25`**, **`37`**, **`61`** u **`88`** teclas con minimapa interactivo, auto-seguimiento con histéresis y altura regulable (`S`/`M`/`L`) o colapsable en Modo Estudio.
+  - Controles del `PianoDock` agrupados en un **acordeón horizontal** (`hover` o `click`) para mantener la barra limpia.
+  - Evaluación de **sincronización rítmica** contra el metrónomo (precisión, media en ms, pulsos/subdivisión y calibración de latencia).
+- **Control de sonido Roland FP-30X (`MidiSoundDrawer`):** panel lateral **no modal** con scroll propio (permite seguir tocando el piano mientras ajustas parámetros): puerto y canal MIDI (`1–16`), catálogo de 56 tonos oficiales, favoritos, 7 sliders CC (Volumen, Reverb, Chorus, Brillo, Resonancia, Ataque, Release), afinación (RPN #1), transposición (RPN #2) y presets guardados.
+- **Atril — Gran Pentagrama y acordes en tiempo real (`ScoreStaffPanel`):**
+  - Detección de acordes ampliada (`7sus4`, `9`, `m9`, `maj9`, voicings `omit5`, coherencia `♯`/`♭` y fallback ante cambios de pedal) e historial de los últimos 6 acordes con *debounce* de estabilidad (`180 ms`).
+  - Gran Pentagrama SVG 100 % vectorial (Clave de Sol y Clave de Fa), anti-colisión en segundas y unísonos cromáticos (`♮` explícito), escalonado de alteraciones, notas pulsadas vs sostenidas por pedal, plegado `8va`/`8vb`/`15ma`/`15mb`.
+  - Toggles **`♯ / ♭`**, **`Doble | Sol | Fa`**, **`En rango`** (mantiene cualquier nota dentro de las 5 líneas ± 2 líneas adicionales) y **`Etiquetas`** (para practicar lectura a primera vista).
+  - Disponible como panel protagonista en **Modo Estudio** y dentro de `MidiPracticeCard` en **Modo Libre** (`Teclado | Atril | Ambos`).
+- **Temporizador Pomodoro y Repertorio:** bloques de `25 min` (`×1`) o `50 min` (`×2`), meta diaria, listas de repertorio con presets de tempo/compás y estadísticas de práctica.
+- **Efectos visuales configurables:** en **Ajustes** puedes reducir o apagar las **partículas de fondo (`ParticleRays`)** y desactivar el **resplandor de bordes (`BorderGlow`)**.
 - **Base de datos local-first:** SQLite en el navegador con `@tursodatabase/database-wasm` (OPFS) y perfiles locales sin contraseñas, con respaldo en JSON (**Descargar DB** / **Cargar DB**).
 - **PWA offline:** Service Worker con Workbox (`vite-plugin-pwa`) que precachea la app y el binario `.wasm` de Turso, aviso de actualización, indicador de modo sin conexión y *Screen Wake Lock* durante la práctica.
+
+## Atajos de teclado
+
+| Tecla | Acción |
+| --- | --- |
+| `Espacio` | Iniciar / detener metrónomo |
+| `←` / `→` | Bajar / subir tempo (detenido) |
+| `T` | Tap tempo |
+| `M` | Silenciar / activar sonido |
+| `L` | Alternar Modo Estudio / Modo Libre (desktop) |
+| `F` | Pantalla completa (desktop, si el navegador lo soporta) |
+| `Esc` | Cerrar Control de sonido FP-30X / salir de pantalla completa |
 
 ## Conexión Piano MIDI (Bluetooth y USB en macOS)
 

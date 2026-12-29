@@ -4,6 +4,8 @@ import { Switch, SwitchThumb } from '@ui-sdk/react/switch';
 import { Toggle, ToggleGroup } from '@ui-sdk/react/toggle';
 import {
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Music2,
   Piano,
@@ -11,6 +13,7 @@ import {
   PlugZap,
   RotateCcw,
   Sliders,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { PianoKeyboard } from '@/components/PianoKeyboard';
 import { RHYTHM_VERDICT_LABEL } from '@/components/MidiRhythmPanel';
@@ -62,6 +65,9 @@ export function PianoDock({
   const soundingKey = soundingNotes.join(',');
 
   const [chord, setChord] = useState<DetectedChord | null>(null);
+  const [optionsPinned, setOptionsPinned] = useState(false);
+  const [optionsHovered, setOptionsHovered] = useState(false);
+  const optionsOpen = optionsPinned || optionsHovered;
 
   useEffect(() => {
     if (soundingNotes.length < 3) {
@@ -206,93 +212,131 @@ export function PianoDock({
           )}
         </div>
 
-        <div className="flex items-center gap-2">
-          <ToggleGroup
-            value={[String(viewport.keySpan)]}
-            onValueChange={(vals) => {
-              const next = Number(vals[0]);
-              if (next === 25 || next === 37 || next === 61 || next === 88) {
-                viewport.setKeySpan(next);
-              }
-            }}
-            deselectable={false}
-            aria-label="Número de teclas visibles"
-            className="inline-flex items-center rounded-lg border border-stone-800 bg-stone-950/70 p-0.5"
+        <div
+          className="flex items-center gap-1.5"
+          onMouseEnter={() => setOptionsHovered(true)}
+          onMouseLeave={() => setOptionsHovered(false)}
+        >
+          <div
+            data-testid="piano-dock-options"
+            aria-hidden={!optionsOpen}
+            className={cn(
+              'flex items-center gap-2 overflow-hidden transition-all duration-200 ease-out',
+              optionsOpen ? 'max-w-[560px] opacity-100' : 'max-w-0 opacity-0 pointer-events-none'
+            )}
           >
-            {PIANO_KEY_SPANS.map((spanOption) => (
-              <Toggle
-                key={spanOption}
-                value={String(spanOption)}
-                aria-label={`Mostrar ${spanOption} teclas`}
-                className="rounded-md px-2 py-0.5 text-[11px] font-medium tabular-nums text-stone-400 transition-colors hover:text-stone-200 data-[pressed]:bg-amber-400/20 data-[pressed]:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
-              >
-                {spanOption}
-              </Toggle>
-            ))}
-          </ToggleGroup>
-
-          {viewport.keySpan < 88 && (
-            <label className="inline-flex cursor-pointer select-none items-center gap-1.5 text-[11px] text-stone-300">
-              <span>Auto</span>
-              <Switch
-                checked={viewport.autoFollow}
-                onCheckedChange={viewport.setAutoFollow}
-                aria-label="Seguir notas automáticamente"
-                className="relative inline-flex h-4 w-8 shrink-0 items-center rounded-full border border-stone-700 bg-stone-900 transition-colors data-[checked]:border-amber-400/50 data-[checked]:bg-amber-400/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
-              >
-                <SwitchThumb className="block h-3 w-3 translate-x-0.5 rounded-full bg-stone-400 transition-transform data-[checked]:translate-x-4 data-[checked]:bg-amber-300" />
-              </Switch>
-            </label>
-          )}
-
-          {!collapsed && (
-            <ToggleGroup
-              value={[dockSize]}
-              onValueChange={(vals) => {
-                const next = vals[0] as PianoDockSize | undefined;
-                if (next === 'sm' || next === 'md' || next === 'lg') {
-                  onChangeDockSize(next);
-                }
-              }}
-              deselectable={false}
-              aria-label="Altura del teclado"
-              className="inline-flex items-center rounded-lg border border-stone-800 bg-stone-950/70 p-0.5"
-            >
-              {PIANO_DOCK_SIZE_OPTIONS.map((opt) => (
-                <Toggle
-                  key={opt.id}
-                  value={opt.id}
-                  aria-label={`Altura de teclado ${opt.label}`}
-                  className="rounded-md px-2 py-0.5 text-[11px] font-medium text-stone-400 transition-colors hover:text-stone-200 data-[pressed]:bg-amber-400/20 data-[pressed]:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+            {optionsOpen && (
+              <>
+                <ToggleGroup
+                  value={[String(viewport.keySpan)]}
+                  onValueChange={(vals) => {
+                    const next = Number(vals[0]);
+                    if (next === 25 || next === 37 || next === 61 || next === 88) {
+                      viewport.setKeySpan(next);
+                    }
+                  }}
+                  deselectable={false}
+                  aria-label="Número de teclas visibles"
+                  className="inline-flex shrink-0 items-center rounded-lg border border-stone-800 bg-stone-950/70 p-0.5"
                 >
-                  {opt.label}
-                </Toggle>
-              ))}
-            </ToggleGroup>
-          )}
+                  {PIANO_KEY_SPANS.map((spanOption) => (
+                    <Toggle
+                      key={spanOption}
+                      value={String(spanOption)}
+                      aria-label={`Mostrar ${spanOption} teclas`}
+                      className="rounded-md px-2 py-0.5 text-[11px] font-medium tabular-nums text-stone-400 transition-colors hover:text-stone-200 data-[pressed]:bg-amber-400/20 data-[pressed]:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+                    >
+                      {spanOption}
+                    </Toggle>
+                  ))}
+                </ToggleGroup>
 
-          {midi.status === 'connected' && (
-            <Button
-              onClick={onToggleSoundDrawer}
-              aria-expanded={soundDrawerOpen}
-              aria-label="Control de sonido del piano"
-              className={cn(
-                'inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60',
-                soundDrawerOpen
-                  ? 'border-amber-400/45 bg-amber-400/20 text-amber-200'
-                  : 'border-stone-700/80 bg-stone-900/80 text-stone-200 hover:border-amber-400/35 hover:text-amber-200'
-              )}
-            >
-              <Sliders className="h-3 w-3 text-amber-300" aria-hidden="true" />
-              Sonido
-            </Button>
-          )}
+                {viewport.keySpan < 88 && (
+                  <label className="inline-flex shrink-0 cursor-pointer select-none items-center gap-1.5 text-[11px] text-stone-300">
+                    <span>Auto</span>
+                    <Switch
+                      checked={viewport.autoFollow}
+                      onCheckedChange={viewport.setAutoFollow}
+                      aria-label="Seguir notas automáticamente"
+                      className="relative inline-flex h-4 w-8 shrink-0 items-center rounded-full border border-stone-700 bg-stone-900 transition-colors data-[checked]:border-amber-400/50 data-[checked]:bg-amber-400/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+                    >
+                      <SwitchThumb className="block h-3 w-3 translate-x-0.5 rounded-full bg-stone-400 transition-transform data-[checked]:translate-x-4 data-[checked]:bg-amber-300" />
+                    </Switch>
+                  </label>
+                )}
+
+                {!collapsed && (
+                  <ToggleGroup
+                    value={[dockSize]}
+                    onValueChange={(vals) => {
+                      const next = vals[0] as PianoDockSize | undefined;
+                      if (next === 'sm' || next === 'md' || next === 'lg') {
+                        onChangeDockSize(next);
+                      }
+                    }}
+                    deselectable={false}
+                    aria-label="Altura del teclado"
+                    className="inline-flex shrink-0 items-center rounded-lg border border-stone-800 bg-stone-950/70 p-0.5"
+                  >
+                    {PIANO_DOCK_SIZE_OPTIONS.map((opt) => (
+                      <Toggle
+                        key={opt.id}
+                        value={opt.id}
+                        aria-label={`Altura de teclado ${opt.label}`}
+                        className="rounded-md px-2 py-0.5 text-[11px] font-medium text-stone-400 transition-colors hover:text-stone-200 data-[pressed]:bg-amber-400/20 data-[pressed]:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+                      >
+                        {opt.label}
+                      </Toggle>
+                    ))}
+                  </ToggleGroup>
+                )}
+
+                {midi.status === 'connected' && (
+                  <Button
+                    onClick={onToggleSoundDrawer}
+                    aria-expanded={soundDrawerOpen}
+                    aria-label="Control de sonido del piano"
+                    className={cn(
+                      'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60',
+                      soundDrawerOpen
+                        ? 'border-amber-400/45 bg-amber-400/20 text-amber-200'
+                        : 'border-stone-700/80 bg-stone-900/80 text-stone-200 hover:border-amber-400/35 hover:text-amber-200'
+                    )}
+                  >
+                    <Sliders className="h-3 w-3 text-amber-300" aria-hidden="true" />
+                    Sonido
+                  </Button>
+                )}
+              </>
+            )}
+          </div>
+
+          <Button
+            onClick={() => setOptionsPinned((prev) => !prev)}
+            aria-expanded={optionsOpen}
+            aria-label="Opciones del teclado"
+            title={optionsPinned ? 'Contraer opciones del teclado' : 'Expandir opciones del teclado'}
+            className={cn(
+              'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg border px-2 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60',
+              optionsPinned
+                ? 'border-amber-400/45 bg-amber-400/15 text-amber-200'
+                : 'border-stone-800 bg-stone-900/80 text-stone-400 hover:border-amber-400/35 hover:text-amber-200'
+            )}
+          >
+            {optionsOpen ? (
+              <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+            ) : (
+              <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+            <SlidersHorizontal className="h-3 w-3" aria-hidden="true" />
+            <span className="tabular-nums">{viewport.keySpan}</span>
+          </Button>
 
           <Button
             onClick={onToggleCollapsed}
             aria-label={collapsed ? 'Expandir teclado' : 'Colapsar teclado'}
             aria-expanded={!collapsed}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-stone-800 bg-stone-900/80 text-stone-400 transition-colors hover:border-amber-400/35 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-stone-800 bg-stone-900/80 text-stone-400 transition-colors hover:border-amber-400/35 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
           >
             {collapsed ? (
               <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />

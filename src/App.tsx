@@ -1507,7 +1507,28 @@ function App() {
             onToggleSoundDrawer: () => setSoundDrawerOpen((prev) => !prev),
           }}
           panels={{
-            metronome: (
+            metronome:
+              studioPreset === 'focus' ? (
+                <MetronomePanel
+                  bpm={bpm}
+                  timeSignature={timeSignature}
+                  activeBeat={activeBeat}
+                  beatAccents={beatAccents}
+                  gapPattern={gapPattern}
+                  isGapActive={isGapActive}
+                  isPlaying={isPlaying}
+                  isMuted={isMuted}
+                  onPlayStop={handlePlayStop}
+                  onCycleTimeSignature={handleCycleTimeSignature}
+                  onCycleBeatAccent={handleCycleBeatAccent}
+                  onCycleGapPattern={handleCycleGapPattern}
+                  onTapTempo={handleTapTempo}
+                  onToggleMute={toggleMute}
+                  onStepScale={stepScale}
+                  onChangeBpm={changeBpm}
+                  minimal
+                />
+              ) : (
               <div className="flex h-full min-h-0 flex-row items-stretch">
                 <div className="flex min-w-0 flex-1 flex-col justify-center">
                   <MetronomePanel
@@ -1539,7 +1560,7 @@ function App() {
                   variant="studio"
                 />
               </div>
-            ),
+              ),
             score: (
               <ScoreStaffPanel
                 pressedNotes={midi.keyboard.pressedNotes}

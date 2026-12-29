@@ -2,15 +2,22 @@ import type { AccidentalPreference } from '@/lib/chords';
 
 export type ClefMode = 'grand' | 'treble' | 'bass';
 export type StaffClef = 'treble' | 'bass';
-export type OctaveShiftLabel = '15ma' | '8va' | '8vb' | '15mb' | null;
+export type OctaveShiftLabel = '22ma' | '15ma' | '8va' | '8vb' | '15mb' | '22mb' | null;
 
 export const SCORE_ACCIDENTALS_STORAGE_KEY = 'metronomo:score-accidentals:v1';
 export const SCORE_CLEF_MODE_STORAGE_KEY = 'metronomo:score-clef-mode:v1';
 export const SCORE_SHOW_LABELS_STORAGE_KEY = 'metronomo:score-show-labels:v1';
+export const SCORE_KEEP_IN_STAFF_STORAGE_KEY = 'metronomo:score-keep-in-staff:v1';
 
 // Comfortable un-shifted visual range: A1 (MIDI 33) .. E6 (MIDI 88)
 export const STAFF_COMFORT_MIN_MIDI = 33; // A1
 export const STAFF_COMFORT_MAX_MIDI = 88; // E6
+
+// Strict 5-lines ± 2 ledger lines ranges per clef
+export const TREBLE_STRICT_MIN_MIDI = 57; // A3 (2 ledger lines below E4)
+export const TREBLE_STRICT_MAX_MIDI = 84; // C6 (2 ledger lines above F5)
+export const BASS_STRICT_MIN_MIDI = 36; // C2 (2 ledger lines below G2)
+export const BASS_STRICT_MAX_MIDI = 64; // E4 (2 ledger lines above A3)
 
 // Diatonic step = octave * 7 + letterIndex (C=0, D=1, E=2, F=3, G=4, A=5, B=6)
 // Reference: C4 = 4 * 7 + 0 = 28
@@ -79,11 +86,40 @@ export interface LaidOutStaffNote extends StaffNoteInput {
   displayAccidental: '' | 'sharp' | 'flat' | 'natural';
 }
 
+function octaveCountToLabel(octaves: number): OctaveShiftLabel {
+  if (octaves === 1) return '8va';
+  if (octaves === 2) return '15ma';
+  if (octaves >= 3) return '22ma';
+  if (octaves === -1) return '8vb';
+  if (octaves === -2) return '15mb';
+  if (octaves <= -3) return '22mb';
+  return null;
+}
+
 export function foldMidiIntoComfortRange(
   midi: number,
-  clef: StaffClef
+  clef: StaffClef,
+  keepInStaff = false
 ): { displayMidi: number; octaveShiftLabel: OctaveShiftLabel } {
   const safeMidi = Math.max(0, Math.min(127, Math.round(midi)));
+
+  if (keepInStaff) {
+    const min = clef === 'treble' ? TREBLE_STRICT_MIN_MIDI : BASS_STRICT_MIN_MIDI;
+    const max = clef === 'treble' ? TREBLE_STRICT_MAX_MIDI : BASS_STRICT_MAX_MIDI;
+    let displayMidi = safeMidi;
+    let octaves = 0;
+
+    while (displayMidi > max) {
+      displayMidi -= 12;
+      octaves += 1;
+    }
+    while (displayMidi < min) {
+      displayMidi += 12;
+      octaves -= 1;
+    }
+
+    return { displayMidi, octaveShiftLabel: octaveCountToLabel(octaves) };
+  }
 
   if (clef === 'treble' && safeMidi > STAFF_COMFORT_MAX_MIDI) {
     if (safeMidi > STAFF_COMFORT_MAX_MIDI + 12) {
@@ -149,12 +185,17 @@ export function getLedgerLines(diatonicStep: number, clef: StaffClef): number[] 
 function layoutClefGroup(
   items: StaffNoteInput[],
   clef: StaffClef,
-  preference: AccidentalPreference
+  preference: AccidentalPreference,
+  keepInStaff: boolean
 ): LaidOutStaffNote[] {
   const prepared: LaidOutStaffNote[] = items
     .map((item) => {
       const position = midiToStaffPosition(item.midi, preference);
-      const { displayMidi, octaveShiftLabel } = foldMidiIntoComfortRange(item.midi, clef);
+      const { displayMidi, octaveShiftLabel } = foldMidiIntoComfortRange(
+        item.midi,
+        clef,
+        keepInStaff
+      );
       const displayPos = midiToStaffPosition(displayMidi, preference);
       return {
         ...item,
@@ -225,7 +266,8 @@ function layoutClefGroup(
 export function layoutStaffNotes(
   notes: readonly StaffNoteInput[],
   clefMode: ClefMode,
-  preference: AccidentalPreference
+  preference: AccidentalPreference,
+  keepInStaff = false
 ): { treble: LaidOutStaffNote[]; bass: LaidOutStaffNote[] } {
   const trebleItems: StaffNoteInput[] = [];
   const bassItems: StaffNoteInput[] = [];
@@ -239,8 +281,8 @@ export function layoutStaffNotes(
   }
 
   return {
-    treble: layoutClefGroup(trebleItems, 'treble', preference),
-    bass: layoutClefGroup(bassItems, 'bass', preference),
+    treble: layoutClefGroup(trebleItems, 'treble', preference, keepInStaff),
+    bass: layoutClefGroup(bassItems, 'bass', preference, keepInStaff),
   };
 }
 
@@ -289,6 +331,22 @@ export function readStoredShowNoteLabels(): boolean {
 export function writeStoredShowNoteLabels(show: boolean): void {
   try {
     window.localStorage.setItem(SCORE_SHOW_LABELS_STORAGE_KEY, show ? '1' : '0');
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+export function readStoredKeepInStaff(): boolean {
+  try {
+    return window.localStorage.getItem(SCORE_KEEP_IN_STAFF_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function writeStoredKeepInStaff(enabled: boolean): void {
+  try {
+    window.localStorage.setItem(SCORE_KEEP_IN_STAFF_STORAGE_KEY, enabled ? '1' : '0');
   } catch {
     // Ignore storage errors.
   }

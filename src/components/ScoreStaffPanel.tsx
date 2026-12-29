@@ -15,11 +15,13 @@ import {
   midiToStaffPosition,
   readStoredAccidentalPreference,
   readStoredClefMode,
+  readStoredKeepInStaff,
   readStoredShowNoteLabels,
   TREBLE_BOTTOM_STEP,
   TREBLE_TOP_STEP,
   writeStoredAccidentalPreference,
   writeStoredClefMode,
+  writeStoredKeepInStaff,
   writeStoredShowNoteLabels,
   type ClefMode,
   type LaidOutStaffNote,
@@ -309,8 +311,14 @@ export function ScoreStaffPanel({
   );
   const [clefMode, setClefMode] = useState<ClefMode>(readStoredClefMode);
   const [showLabels, setShowLabels] = useState<boolean>(readStoredShowNoteLabels);
+  const [keepInStaff, setKeepInStaff] = useState<boolean>(readStoredKeepInStaff);
   const [activeChord, setActiveChord] = useState<DetectedChord | null>(null);
   const [chordHistory, setChordHistory] = useState<string[]>([]);
+
+  const handleToggleKeepInStaff = (next: boolean) => {
+    setKeepInStaff(next);
+    writeStoredKeepInStaff(next);
+  };
 
   const handleChangeAccidental = (next: AccidentalPreference) => {
     setAccidental(next);
@@ -386,8 +394,8 @@ export function ScoreStaffPanel({
   }, [activeSymbol]);
 
   const layout = useMemo(
-    () => layoutStaffNotes(staffInputs, clefMode, accidental),
-    [staffInputs, clefMode, accidental]
+    () => layoutStaffNotes(staffInputs, clefMode, accidental, keepInStaff),
+    [staffInputs, clefMode, accidental, keepInStaff]
   );
 
   const noteLabels = useMemo(
@@ -518,6 +526,18 @@ export function ScoreStaffPanel({
                 Fa
               </Toggle>
             </ToggleGroup>
+
+            <label className="inline-flex cursor-pointer select-none items-center gap-1.5 pl-1 text-[11px] text-stone-400">
+              <span>En rango</span>
+              <Switch
+                checked={keepInStaff}
+                onCheckedChange={handleToggleKeepInStaff}
+                aria-label="Mantener notas dentro del pentagrama"
+                className="relative inline-flex h-4 w-8 shrink-0 items-center rounded-full border border-stone-700 bg-stone-900 transition-colors data-[checked]:border-amber-400/50 data-[checked]:bg-amber-400/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+              >
+                <SwitchThumb className="block h-3 w-3 translate-x-0.5 rounded-full bg-stone-400 transition-transform data-[checked]:translate-x-4 data-[checked]:bg-amber-300" />
+              </Switch>
+            </label>
 
             <label className="inline-flex cursor-pointer select-none items-center gap-1.5 pl-1 text-[11px] text-stone-400">
               <span>Etiquetas</span>
