@@ -126,11 +126,19 @@ import {
   type TimeSignature,
 } from '@/lib/tempo';
 import {
+  applyAppTheme,
+  applyFontScale,
+  clampFontScale,
   getParticleCount,
+  readStoredAppTheme,
   readStoredBorderGlow,
+  readStoredFontScale,
   readStoredParticlesMode,
+  writeStoredAppTheme,
   writeStoredBorderGlow,
+  writeStoredFontScale,
   writeStoredParticlesMode,
+  type AppTheme,
   type ParticlesMode,
 } from '@/lib/visualEffects';
 import {
@@ -912,6 +920,29 @@ function App() {
   const [soundDrawerOpen, setSoundDrawerOpen] = useState(false);
   const [particlesMode, setParticlesMode] = useState<ParticlesMode>(readStoredParticlesMode);
   const [borderGlowEnabled, setBorderGlowEnabled] = useState<boolean>(readStoredBorderGlow);
+  const [appTheme, setAppTheme] = useState<AppTheme>(readStoredAppTheme);
+  const [fontScale, setFontScale] = useState<number>(readStoredFontScale);
+
+  useEffect(() => {
+    applyAppTheme(appTheme);
+  }, [appTheme]);
+
+  useEffect(() => {
+    applyFontScale(fontScale);
+  }, [fontScale]);
+
+  const handleChangeFontScale = useCallback((scale: number) => {
+    const clamped = clampFontScale(scale);
+    setFontScale(clamped);
+    writeStoredFontScale(clamped);
+    applyFontScale(clamped);
+  }, []);
+
+  const handleChangeAppTheme = useCallback((theme: AppTheme) => {
+    setAppTheme(theme);
+    writeStoredAppTheme(theme);
+    applyAppTheme(theme);
+  }, []);
   const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>(readStoredWorkspaceMode);
   const [studioPanels, setStudioPanels] = useState<StudioPanelId[]>(readStoredStudioPanels);
   const [studioPreset, setStudioPreset] = useState<StudioPresetId | null>(readStoredStudioPreset);
@@ -1492,6 +1523,10 @@ function App() {
                 onChangeParticlesMode={handleChangeParticlesMode}
                 borderGlowEnabled={borderGlowEnabled}
                 onToggleBorderGlow={handleToggleBorderGlow}
+                appTheme={appTheme}
+                onChangeAppTheme={handleChangeAppTheme}
+                fontScale={fontScale}
+                onChangeFontScale={handleChangeFontScale}
                 onExportDb={handleExportDb}
                 onImportDb={handleImportDb}
               />
@@ -2126,6 +2161,10 @@ function App() {
                     onChangeParticlesMode={handleChangeParticlesMode}
                     borderGlowEnabled={borderGlowEnabled}
                     onToggleBorderGlow={handleToggleBorderGlow}
+                    appTheme={appTheme}
+                    onChangeAppTheme={handleChangeAppTheme}
+                    fontScale={fontScale}
+                    onChangeFontScale={handleChangeFontScale}
                     onExportDb={handleExportDb}
                     onImportDb={handleImportDb}
                   />

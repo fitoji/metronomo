@@ -18,7 +18,7 @@ import {
 } from '@ui-sdk/react/slider';
 import { Switch, SwitchThumb } from '@ui-sdk/react/switch';
 import { Toggle, ToggleGroup } from '@ui-sdk/react/toggle';
-import { Bell, Check, Database, Download, LayoutGrid, Music, Settings, Sparkles, Upload, User, Volume2, X } from 'lucide-react';
+import { Bell, Check, Database, Download, LayoutGrid, Music, Palette, Settings, Sparkles, Type, Upload, User, Volume2, X } from 'lucide-react';
 import Magnet from '@/components/Magnet';
 import { CARD_GAP_PX, MAX_CARD_GAP_PX, MIN_CARD_GAP_PX } from '@/lib/layout';
 import {
@@ -28,7 +28,15 @@ import {
   type MetronomeSound,
 } from '@/lib/metronomeAudio';
 import { InvalidPracticeBackupError } from '@/lib/practiceDb';
-import { PARTICLES_MODE_OPTIONS, type ParticlesMode } from '@/lib/visualEffects';
+import {
+  DEFAULT_FONT_SCALE,
+  MAX_FONT_SCALE,
+  MIN_FONT_SCALE,
+  PARTICLES_MODE_OPTIONS,
+  THEME_OPTIONS,
+  type AppTheme,
+  type ParticlesMode,
+} from '@/lib/visualEffects';
 import { cn } from '@/lib/utils';
 
 export interface SettingsDialogProps {
@@ -47,6 +55,10 @@ export interface SettingsDialogProps {
   onChangeParticlesMode?: (mode: ParticlesMode) => void;
   borderGlowEnabled?: boolean;
   onToggleBorderGlow?: (enabled: boolean) => void;
+  appTheme?: AppTheme;
+  onChangeAppTheme?: (theme: AppTheme) => void;
+  fontScale?: number;
+  onChangeFontScale?: (scale: number) => void;
   onExportDb?: () => Promise<void>;
   onImportDb?: (raw: string) => Promise<number>;
 }
@@ -67,6 +79,10 @@ export function SettingsDialog({
   onChangeParticlesMode,
   borderGlowEnabled = true,
   onToggleBorderGlow,
+  appTheme = 'studio',
+  onChangeAppTheme,
+  fontScale = DEFAULT_FONT_SCALE,
+  onChangeFontScale,
   onExportDb,
   onImportDb,
 }: SettingsDialogProps) {
@@ -408,11 +424,84 @@ export function SettingsDialog({
                 </div>
               )}
 
-              {(onChangeCardGap || onChangeParticlesMode || onToggleBorderGlow) && (
+              {(onChangeAppTheme || onChangeFontScale || onChangeCardGap || onChangeParticlesMode || onToggleBorderGlow) && (
                 <div className="space-y-4 border-t border-stone-800/80 pt-4">
                   <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-300/80">
                     Apariencia
                   </p>
+
+                  {onChangeFontScale && (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Type className="h-4 w-4 text-amber-300" aria-hidden="true" />
+                          <p className="text-xs font-medium text-stone-200">Tamaño de fuente</p>
+                        </div>
+                        <span
+                          data-testid="font-scale-value"
+                          className="text-xs font-semibold tabular-nums text-amber-300"
+                        >
+                          {fontScale}%
+                        </span>
+                      </div>
+                      <Slider
+                        min={MIN_FONT_SCALE}
+                        max={MAX_FONT_SCALE}
+                        step={5}
+                        value={fontScale}
+                        onValueChange={(next) => {
+                          const val = Array.isArray(next) ? next[0] : next;
+                          onChangeFontScale(val);
+                        }}
+                      >
+                        <SliderControl className="relative flex h-7 w-full touch-none items-center select-none">
+                          <SliderTrack className="relative h-2 w-full rounded-full bg-stone-800">
+                            <SliderIndicator className="h-full rounded-full bg-amber-400" />
+                            <SliderThumb
+                              aria-label="Tamaño de fuente en porcentaje"
+                              className="block h-5 w-5 -translate-x-1/2 rounded-full border-2 border-amber-300 bg-stone-950 shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+                            />
+                          </SliderTrack>
+                        </SliderControl>
+                      </Slider>
+                    </div>
+                  )}
+
+                  {onChangeAppTheme && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-2">
+                        <Palette className="h-4 w-4 text-amber-300" aria-hidden="true" />
+                        <p className="text-xs font-medium text-stone-200">Tema</p>
+                      </div>
+                      <ToggleGroup
+                        aria-label="Tema visual de la aplicación"
+                        value={[appTheme]}
+                        onValueChange={(values) => {
+                          const next = values[0] as AppTheme | undefined;
+                          if (next === 'studio' || next === 'jazz') {
+                            onChangeAppTheme(next);
+                          }
+                        }}
+                        deselectable={false}
+                        className="grid grid-cols-2 gap-1.5"
+                      >
+                        {THEME_OPTIONS.map((item) => (
+                          <Toggle
+                            key={item.id}
+                            value={item.id}
+                            className={cn(
+                              'rounded-xl border px-2.5 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60',
+                              'border-stone-800 bg-stone-900/60 text-stone-300 hover:border-amber-400/30 hover:text-stone-100',
+                              'data-[pressed]:border-amber-400/50 data-[pressed]:bg-amber-400/15 data-[pressed]:text-amber-200'
+                            )}
+                          >
+                            <span className="block text-xs font-semibold">{item.label}</span>
+                            <span className="block text-[10px] text-stone-400">{item.hint}</span>
+                          </Toggle>
+                        ))}
+                      </ToggleGroup>
+                    </div>
+                  )}
 
                   {onChangeCardGap && (
                     <div className="space-y-2">
