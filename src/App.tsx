@@ -18,10 +18,6 @@ import {
   nextGapPattern,
   type GapPattern,
 } from '@/components/BeatIndicators';
-import {
-  DEFAULT_TOOLBAR_ORDER,
-  type ToolbarButtonId,
-} from '@/components/DraggableToolbarItem';
 
 const PracticeStatsCard = lazy(() =>
   import('@/components/PracticeStatsCard').then((m) => ({ default: m.PracticeStatsCard }))
@@ -29,9 +25,12 @@ const PracticeStatsCard = lazy(() =>
 const SettingsDialog = lazy(() =>
   import('@/components/SettingsDialog').then((m) => ({ default: m.SettingsDialog }))
 );
+import { useAppPreferences } from '@/hooks/useAppPreferences';
 import { useCardLayout } from '@/hooks/useCardLayout';
 import { useMetronome, type BeatEvent } from '@/hooks/useMetronome';
 import { useMidiInput } from '@/hooks/useMidiInput';
+import { useMidiRhythmEval } from '@/hooks/useMidiRhythmEval';
+import { useMidiSoundPresets } from '@/hooks/useMidiSoundPresets';
 import { useMidiSoundState } from '@/hooks/useMidiSoundState';
 import { usePianoViewport } from '@/hooks/usePianoViewport';
 import { usePracticeTimer } from '@/hooks/usePracticeTimer';
@@ -40,7 +39,7 @@ import { useRepertoire } from '@/hooks/useRepertoire';
 import { useStudioWorkspaceState } from '@/hooks/useStudioWorkspaceState';
 import { useVisualEffects } from '@/hooks/useVisualEffects';
 import { useWakeLock } from '@/hooks/useWakeLock';
-import { CARD_GAP_PX, clampCardGap, type CardId } from '@/lib/layout';
+import { type CardId } from '@/lib/layout';
 import {
   exportPracticeData,
   getActivePracticeUser,
@@ -54,7 +53,6 @@ import {
   saveMidiSession,
   savePracticeSession,
   setActivePracticeUser,
-  setUserSetting,
   type SavePracticeSessionInput,
   type UserSettingsRecord,
 } from '@/lib/practiceDb';
@@ -64,31 +62,11 @@ import {
   type MidiStatsSummary,
   type PracticeStatsSummary,
 } from '@/lib/practiceStats';
-import {
-  FP30X_TUNING_PRESETS,
-  readStoredSoundPresets,
-  ROLAND_FP30X_DEFAULT_OUTPUT_CHANNEL,
-  ROLAND_FP30X_TONES,
-  writeStoredSoundPresets,
-  type RolandSoundPreset,
-} from '@/lib/rolandFp30x';
-import {
-  evaluateNoteOnset,
-  shouldClusterOnset,
-  summarizeRhythmSession,
-  type BeatTarget,
-  type RhythmEvaluation,
-  type RhythmGridMode,
-  type RhythmSessionStats,
-} from '@/lib/rhythmEval';
+import { ROLAND_FP30X_TONES } from '@/lib/rolandFp30x';
 import { type RepertoirePreset } from '@/lib/repertoire';
 import {
-  DEFAULT_METRONOME_SOUND,
-  DEFAULT_METRONOME_VOLUME,
-  METRONOME_SOUNDS,
   scheduleMetronomeClick,
   type BeatAccent,
-  type MetronomeSound,
 } from '@/lib/metronomeAudio';
 import {
   MAX_BPM,
@@ -105,107 +83,6 @@ import { getParticleCount } from '@/lib/visualEffects';
 import { PIANO_DOCK_HEIGHTS } from '@/lib/workspace';
 import { cn } from '@/lib/utils';
 
-const POMODORO_SOUND_STORAGE_KEY = 'metronomo:pomodoro-sound:v1';
-const METRONOME_SOUND_STORAGE_KEY = 'metronomo:sound:v1';
-const METRONOME_VOLUME_STORAGE_KEY = 'metronomo:volume:v1';
-const COUNT_IN_STORAGE_KEY = 'metronomo:count-in:v1';
-const TOOLBAR_ORDER_STORAGE_KEY = 'metronomo:toolbar-order:v1';
-const MINIMIZED_CARDS_STORAGE_KEY = 'metronomo:minimized-cards:v1';
-const PRESETS_MINIMIZED_STORAGE_KEY = 'metronomo:presets-minimized:v1';
-const CARD_GAP_STORAGE_KEY = 'metronomo:card-gap:v1';
-const MIDI_CALIBRATION_STORAGE_KEY = 'metronomo:midi-calibration-ms:v1';
-const MIDI_OUTPUT_CHANNEL_STORAGE_KEY = 'metronomo:midi-output-channel:v1';
-
-function readStoredCardGap(): number {
-  try {
-    const raw = window.localStorage.getItem(CARD_GAP_STORAGE_KEY);
-    if (raw === null) return CARD_GAP_PX;
-    return clampCardGap(Number(raw));
-  } catch {
-    return CARD_GAP_PX;
-  }
-}
-
-function readStoredPresetsMinimized(): boolean {
-  try {
-    return window.localStorage.getItem(PRESETS_MINIMIZED_STORAGE_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function readStoredMinimizedCards(): Record<CardId, boolean> {
-  try {
-    const raw = window.localStorage.getItem(MINIMIZED_CARDS_STORAGE_KEY);
-    if (!raw) return { metronome: false, pomodoro: false, repertoire: false, midi: false };
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    return {
-      metronome: Boolean(parsed?.metronome),
-      pomodoro: Boolean(parsed?.pomodoro),
-      repertoire: Boolean(parsed?.repertoire),
-      midi: Boolean(parsed?.midi),
-    };
-  } catch {
-    return { metronome: false, pomodoro: false, repertoire: false, midi: false };
-  }
-}
-
-function readStoredCountIn(): boolean {
-  try {
-    return window.localStorage.getItem(COUNT_IN_STORAGE_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function readStoredPomodoroSound(): boolean {
-  try {
-    return window.localStorage.getItem(POMODORO_SOUND_STORAGE_KEY) !== '0';
-  } catch {
-    return true;
-  }
-}
-
-function readStoredMetronomeSound(): MetronomeSound {
-  try {
-    const raw = window.localStorage.getItem(METRONOME_SOUND_STORAGE_KEY);
-    if (METRONOME_SOUNDS.some((item) => item.id === raw)) {
-      return raw as MetronomeSound;
-    }
-    return DEFAULT_METRONOME_SOUND;
-  } catch {
-    return DEFAULT_METRONOME_SOUND;
-  }
-}
-
-function readStoredMetronomeVolume(): number {
-  try {
-    const raw = window.localStorage.getItem(METRONOME_VOLUME_STORAGE_KEY);
-    if (raw === null) return DEFAULT_METRONOME_VOLUME;
-    const parsed = Number(raw);
-    if (!Number.isFinite(parsed)) return DEFAULT_METRONOME_VOLUME;
-    return Math.min(1, Math.max(0, parsed));
-  } catch {
-    return DEFAULT_METRONOME_VOLUME;
-  }
-}
-
-function readStoredToolbarOrder(): ToolbarButtonId[] {
-  try {
-    const raw = window.localStorage.getItem(TOOLBAR_ORDER_STORAGE_KEY);
-    if (!raw) return [...DEFAULT_TOOLBAR_ORDER];
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [...DEFAULT_TOOLBAR_ORDER];
-    const valid = parsed.filter((id): id is ToolbarButtonId =>
-      (DEFAULT_TOOLBAR_ORDER as readonly string[]).includes(String(id))
-    );
-    const missing = DEFAULT_TOOLBAR_ORDER.filter((id) => !valid.includes(id));
-    return [...valid, ...missing];
-  } catch {
-    return [...DEFAULT_TOOLBAR_ORDER];
-  }
-}
-
 function App() {
   const [activeBeat, setActiveBeat] = useState(-1);
   const [beatPulse, setBeatPulse] = useState(0);
@@ -214,18 +91,27 @@ function App() {
   );
   const [gapPattern, setGapPattern] = useState<GapPattern>(0);
   const [isGapActive, setIsGapActive] = useState(false);
-  const [countInEnabled, setCountInEnabled] = useState<boolean>(readStoredCountIn);
   const [isCountingIn, setIsCountingIn] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
-  const [metronomeSound, setMetronomeSound] = useState<MetronomeSound>(readStoredMetronomeSound);
-  const [metronomeVolume, setMetronomeVolume] = useState<number>(readStoredMetronomeVolume);
-  const [pomodoroSoundEnabled, setPomodoroSoundEnabled] = useState<boolean>(readStoredPomodoroSound);
-  const [toolbarOrder, setToolbarOrder] = useState<ToolbarButtonId[]>(readStoredToolbarOrder);
-  const [minimizedCards, setMinimizedCards] = useState<Record<CardId, boolean>>(
-    readStoredMinimizedCards
-  );
-  const [presetsMinimized, setPresetsMinimized] = useState<boolean>(readStoredPresetsMinimized);
-  const [cardGap, setCardGap] = useState<number>(readStoredCardGap);
+  const {
+    countInEnabled,
+    metronomeSound,
+    metronomeVolume,
+    pomodoroSoundEnabled,
+    toolbarOrder,
+    minimizedCards,
+    presetsMinimized,
+    cardGap,
+    applyDbPreferences,
+    handleToggleCountIn,
+    handleTogglePomodoroSound,
+    handleChangeMetronomeSound,
+    handleChangeMetronomeVolume,
+    handleChangeCardGap,
+    toggleMinimizePresets,
+    toggleMinimizeCard,
+    handleToolbarDragEnd,
+  } = useAppPreferences();
   const [saveError, setSaveError] = useState(false);
   const [showStats, setShowStats] = useState(false);
   const [stats, setStats] = useState<PracticeStatsSummary>(() => computePracticeStats([]));
@@ -264,9 +150,9 @@ function App() {
   const gapPatternRef = useRef<GapPattern>(gapPattern);
   gapPatternRef.current = gapPattern;
   const isCountingInRef = useRef(false);
-  const metronomeSoundRef = useRef<MetronomeSound>(metronomeSound);
+  const metronomeSoundRef = useRef(metronomeSound);
   metronomeSoundRef.current = metronomeSound;
-  const metronomeVolumeRef = useRef<number>(metronomeVolume);
+  const metronomeVolumeRef = useRef(metronomeVolume);
   metronomeVolumeRef.current = metronomeVolume;
   const pomodoroSoundEnabledRef = useRef(pomodoroSoundEnabled);
   pomodoroSoundEnabledRef.current = pomodoroSoundEnabled;
@@ -332,103 +218,20 @@ function App() {
   const practiceStartRef = useRef(practice.start);
   practiceStartRef.current = practice.start;
 
-  const applyDbSettings = useCallback((settings: UserSettingsRecord) => {
-    if (METRONOME_SOUNDS.some((item) => item.id === settings.metronomeSound)) {
-      const sound = settings.metronomeSound as MetronomeSound;
-      setMetronomeSound(sound);
-      try {
-        window.localStorage.setItem(METRONOME_SOUND_STORAGE_KEY, sound);
-      } catch {
-        // Ignore storage errors.
+  const applyDbSettings = useCallback(
+    (settings: UserSettingsRecord) => {
+      applyDbPreferences(settings);
+      if (
+        typeof settings.dailyGoalMinutes === 'number' &&
+        Number.isFinite(settings.dailyGoalMinutes) &&
+        settings.dailyGoalMinutes >= 5 &&
+        settings.dailyGoalMinutes <= 480
+      ) {
+        applyDailyGoalForActiveUser(Math.round(settings.dailyGoalMinutes));
       }
-    }
-    if (typeof settings.metronomeVolume === 'number' && Number.isFinite(settings.metronomeVolume)) {
-      const volume = Math.min(1, Math.max(0, settings.metronomeVolume));
-      setMetronomeVolume(volume);
-      try {
-        window.localStorage.setItem(METRONOME_VOLUME_STORAGE_KEY, String(volume));
-      } catch {
-        // Ignore storage errors.
-      }
-    }
-    if (typeof settings.pomodoroSoundEnabled === 'boolean') {
-      setPomodoroSoundEnabled(settings.pomodoroSoundEnabled);
-      try {
-        window.localStorage.setItem(
-          POMODORO_SOUND_STORAGE_KEY,
-          settings.pomodoroSoundEnabled ? '1' : '0'
-        );
-      } catch {
-        // Ignore storage errors.
-      }
-    }
-    if (typeof settings.countInEnabled === 'boolean') {
-      setCountInEnabled(settings.countInEnabled);
-      try {
-        window.localStorage.setItem(COUNT_IN_STORAGE_KEY, settings.countInEnabled ? '1' : '0');
-      } catch {
-        // Ignore storage errors.
-      }
-    }
-    if (
-      typeof settings.dailyGoalMinutes === 'number' &&
-      Number.isFinite(settings.dailyGoalMinutes) &&
-      settings.dailyGoalMinutes >= 5 &&
-      settings.dailyGoalMinutes <= 480
-    ) {
-      applyDailyGoalForActiveUser(Math.round(settings.dailyGoalMinutes));
-    }
-    if (Array.isArray(settings.toolbarOrder)) {
-      const valid = settings.toolbarOrder.filter((id): id is ToolbarButtonId =>
-        (DEFAULT_TOOLBAR_ORDER as readonly string[]).includes(String(id))
-      );
-      if (valid.length > 0) {
-        const missing = DEFAULT_TOOLBAR_ORDER.filter((id) => !valid.includes(id));
-        const nextOrder = [...valid, ...missing];
-        setToolbarOrder(nextOrder);
-        try {
-          window.localStorage.setItem(TOOLBAR_ORDER_STORAGE_KEY, JSON.stringify(nextOrder));
-        } catch {
-          // Ignore storage errors.
-        }
-      }
-    }
-    if (typeof settings.minimizedCards === 'object' && settings.minimizedCards !== null) {
-      const m = settings.minimizedCards as Record<string, unknown>;
-      const nextMinimized = {
-        metronome: Boolean(m.metronome),
-        pomodoro: Boolean(m.pomodoro),
-        repertoire: Boolean(m.repertoire),
-        midi: Boolean(m.midi),
-      };
-      setMinimizedCards(nextMinimized);
-      try {
-        window.localStorage.setItem(MINIMIZED_CARDS_STORAGE_KEY, JSON.stringify(nextMinimized));
-      } catch {
-        // Ignore storage errors.
-      }
-    }
-    if (typeof settings.presetsMinimized === 'boolean') {
-      setPresetsMinimized(settings.presetsMinimized);
-      try {
-        window.localStorage.setItem(
-          PRESETS_MINIMIZED_STORAGE_KEY,
-          settings.presetsMinimized ? '1' : '0'
-        );
-      } catch {
-        // Ignore storage errors.
-      }
-    }
-    if (typeof settings.cardGap === 'number' && Number.isFinite(settings.cardGap)) {
-      const nextGap = clampCardGap(settings.cardGap);
-      setCardGap(nextGap);
-      try {
-        window.localStorage.setItem(CARD_GAP_STORAGE_KEY, String(nextGap));
-      } catch {
-        // Ignore storage errors.
-      }
-    }
-  }, [applyDailyGoalForActiveUser]);
+    },
+    [applyDailyGoalForActiveUser, applyDbPreferences]
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -484,6 +287,20 @@ function App() {
     [applyDbSettings, practice, syncRepertoireForUser]
   );
 
+  const {
+    rhythmGridMode,
+    setRhythmGridMode,
+    midiCalibrationOffsetMs,
+    lastRhythmEval,
+    rhythmStats,
+    handleChangeMidiCalibration,
+    handleResetRhythmStats,
+    pushBeatTarget,
+    clearBeatTargets,
+    evaluateOnset,
+    getSessionSummaryForSave,
+  } = useMidiRhythmEval();
+
   const clearScheduledClicks = useCallback(() => {
     for (const osc of scheduledOscillatorsRef.current) {
       try {
@@ -512,16 +329,7 @@ function App() {
         ? ctx.outputLatency * 1000
         : 0;
     const { subdivisions } = TIME_SIGNATURE_CONFIG[timeSignatureRef.current];
-    const beatIntervalMs =
-      60000 / bpmRef.current / (rhythmGridModeRef.current === 'all' ? subdivisions : 1);
-    beatTargetsRef.current.push({
-      timeMs: targetTimeMs + outputLatencyMs + midiCalibrationOffsetRef.current,
-      isSubdivision,
-      beatIntervalMs,
-    });
-    if (beatTargetsRef.current.length > 32) {
-      beatTargetsRef.current.shift();
-    }
+    pushBeatTarget(targetTimeMs, outputLatencyMs, isSubdivision, bpmRef.current, subdivisions);
     const gapBars = gapPatternRef.current;
     const isGapBar = gapBars > 0 && bar % (gapBars + 1) === gapBars;
     const accent = beatAccentsRef.current[beat] ?? (beat === 0 ? 'accent' : 'normal');
@@ -557,7 +365,7 @@ function App() {
       }
     }, leadSeconds * 1000);
     visualTimersRef.current.add(visualTimer);
-  }, []);
+  }, [pushBeatTarget]);
 
   const { isPlaying, bpm, timeSignature, start, stop, changeBpm, changeTimeSignature } =
     useMetronome(handleTick);
@@ -584,43 +392,31 @@ function App() {
       setActiveBeat(-1);
       setIsGapActive(false);
       clearScheduledClicks();
-      if (midi.status === 'connected' && rhythmDeltasRef.current.length >= 4) {
-        const summary = summarizeRhythmSession(
-          rhythmDeltasRef.current,
-          unmatchedCountRef.current
-        );
-        void saveMidiSession({
-          bpm,
-          avgOffsetMs: summary.avgOffsetMs,
-          stdDevMs: summary.stdDevMs,
-          accuracyPct: summary.accuracyPct,
-          notesEvaluated: summary.evaluatedCount,
-        })
-          .then(() => listMidiSessions(30))
-          .then((rows) => setMidiStats(computeMidiStats(rows)))
-          .catch(() => undefined);
+      if (midi.status === 'connected') {
+        const summary = getSessionSummaryForSave();
+        if (summary) {
+          void saveMidiSession({
+            bpm,
+            avgOffsetMs: summary.avgOffsetMs,
+            stdDevMs: summary.stdDevMs,
+            accuracyPct: summary.accuracyPct,
+            notesEvaluated: summary.evaluatedCount,
+          })
+            .then(() => listMidiSessions(30))
+            .then((rows) => setMidiStats(computeMidiStats(rows)))
+            .catch(() => undefined);
+        }
       }
       return;
     }
     if (!audioCtxRef.current) {
       audioCtxRef.current = new AudioContext();
     }
-    beatTargetsRef.current = [];
-    lastClusterStartRef.current = null;
+    clearBeatTargets();
     playingRef.current = true;
     void audioCtxRef.current.resume().catch(() => undefined);
     start();
   };
-
-  const handleToggleCountIn = useCallback((enabled: boolean) => {
-    setCountInEnabled(enabled);
-    try {
-      window.localStorage.setItem(COUNT_IN_STORAGE_KEY, enabled ? '1' : '0');
-    } catch {
-      // Ignore storage failures in restricted contexts.
-    }
-    void setUserSetting('countInEnabled', enabled).catch(() => undefined);
-  }, []);
 
   const handleStartPractice = () => {
     if (isCountingIn) {
@@ -691,37 +487,6 @@ function App() {
     });
   }, [clearScheduledClicks]);
 
-  const handleTogglePomodoroSound = useCallback((enabled: boolean) => {
-    setPomodoroSoundEnabled(enabled);
-    try {
-      window.localStorage.setItem(POMODORO_SOUND_STORAGE_KEY, enabled ? '1' : '0');
-    } catch {
-      // Ignore storage failures in restricted contexts.
-    }
-    void setUserSetting('pomodoroSoundEnabled', enabled).catch(() => undefined);
-  }, []);
-
-  const handleChangeMetronomeSound = useCallback((sound: MetronomeSound) => {
-    setMetronomeSound(sound);
-    try {
-      window.localStorage.setItem(METRONOME_SOUND_STORAGE_KEY, sound);
-    } catch {
-      // Ignore storage failures in restricted contexts.
-    }
-    void setUserSetting('metronomeSound', sound).catch(() => undefined);
-  }, []);
-
-  const handleChangeMetronomeVolume = useCallback((volume: number) => {
-    const clamped = Math.min(1, Math.max(0, volume));
-    setMetronomeVolume(clamped);
-    try {
-      window.localStorage.setItem(METRONOME_VOLUME_STORAGE_KEY, String(clamped));
-    } catch {
-      // Ignore storage failures in restricted contexts.
-    }
-    void setUserSetting('metronomeVolume', clamped).catch(() => undefined);
-  }, []);
-
   const stepScale = useCallback(
     (direction: 1 | -1) => {
       if (direction === -1) {
@@ -787,82 +552,13 @@ function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const handleChangeCardGap = useCallback((gap: number) => {
-    const clamped = clampCardGap(gap);
-    setCardGap(clamped);
-    try {
-      window.localStorage.setItem(CARD_GAP_STORAGE_KEY, String(clamped));
-    } catch {
-      // Ignore storage failures in restricted contexts.
-    }
-    void setUserSetting('cardGap', clamped).catch(() => undefined);
-  }, []);
-
   const containerRef = useRef<HTMLDivElement | null>(null);
   const layout = useCardLayout(containerRef, cardGap);
-
-  const beatTargetsRef = useRef<BeatTarget[]>([]);
-  const rhythmDeltasRef = useRef<number[]>([]);
-  const unmatchedCountRef = useRef(0);
-  const lastClusterStartRef = useRef<number | null>(null);
-  const [rhythmGridMode, setRhythmGridMode] = useState<RhythmGridMode>('main');
-  const rhythmGridModeRef = useRef<RhythmGridMode>(rhythmGridMode);
-  rhythmGridModeRef.current = rhythmGridMode;
-
-  const [midiCalibrationOffsetMs, setMidiCalibrationOffsetMs] = useState<number>(() => {
-    try {
-      const raw = window.localStorage.getItem(MIDI_CALIBRATION_STORAGE_KEY);
-      const parsed = raw ? Number(raw) : 0;
-      return Number.isFinite(parsed) ? Math.max(-100, Math.min(100, parsed)) : 0;
-    } catch {
-      return 0;
-    }
-  });
-  const midiCalibrationOffsetRef = useRef(midiCalibrationOffsetMs);
-  midiCalibrationOffsetRef.current = midiCalibrationOffsetMs;
-
-  const [lastRhythmEval, setLastRhythmEval] = useState<RhythmEvaluation | null>(null);
-  const [rhythmStats, setRhythmStats] = useState<RhythmSessionStats>(() =>
-    summarizeRhythmSession([])
-  );
-
-  const handleChangeMidiCalibration = useCallback((offsetMs: number) => {
-    const clamped = Math.max(-100, Math.min(100, Math.round(offsetMs)));
-    setMidiCalibrationOffsetMs(clamped);
-    try {
-      window.localStorage.setItem(MIDI_CALIBRATION_STORAGE_KEY, String(clamped));
-    } catch {
-      // Ignore storage errors.
-    }
-  }, []);
-
-  const handleResetRhythmStats = useCallback(() => {
-    rhythmDeltasRef.current = [];
-    unmatchedCountRef.current = 0;
-    lastClusterStartRef.current = null;
-    setLastRhythmEval(null);
-    setRhythmStats(summarizeRhythmSession([]));
-  }, []);
 
   const midi = useMidiInput({
     onMidiEvent: (event) => {
       if (event.type !== 'noteon' || !playingRef.current) return;
-      if (shouldClusterOnset(event.timestamp, lastClusterStartRef.current)) return;
-      lastClusterStartRef.current = event.timestamp;
-      const evaluation = evaluateNoteOnset(
-        event.timestamp,
-        beatTargetsRef.current,
-        rhythmGridModeRef.current
-      );
-      setLastRhythmEval(evaluation);
-      if (evaluation.deltaMs !== null) {
-        rhythmDeltasRef.current.push(evaluation.deltaMs);
-      } else {
-        unmatchedCountRef.current += 1;
-      }
-      setRhythmStats(
-        summarizeRhythmSession(rhythmDeltasRef.current, unmatchedCountRef.current)
-      );
+      evaluateOnset(event.timestamp);
     },
   });
   const [midiCardVisible, setMidiCardVisible] = useState(false);
@@ -892,21 +588,15 @@ function App() {
     handleChangePianoDockSize,
     handleToggleFullscreen,
   } = useStudioWorkspaceState(layout.isDesktop);
-  const [midiOutputChannel, setMidiOutputChannel] = useState<number>(() => {
-    try {
-      const raw = window.localStorage.getItem(MIDI_OUTPUT_CHANNEL_STORAGE_KEY);
-      const parsed = raw ? Number(raw) : ROLAND_FP30X_DEFAULT_OUTPUT_CHANNEL;
-      return Number.isFinite(parsed) && parsed >= 1 && parsed <= 16
-        ? Math.round(parsed)
-        : ROLAND_FP30X_DEFAULT_OUTPUT_CHANNEL;
-    } catch {
-      return ROLAND_FP30X_DEFAULT_OUTPUT_CHANNEL;
-    }
-  });
-  const [soundPresets, setSoundPresets] = useState<RolandSoundPreset[]>(() =>
-    readStoredSoundPresets()
-  );
-  const [activeSoundPresetId, setActiveSoundPresetId] = useState<string | null>(null);
+  const {
+    midiOutputChannel,
+    soundPresets,
+    activeSoundPresetId,
+    handleChangeMidiOutputChannel,
+    handleSaveSoundPreset,
+    handleApplySoundPreset,
+    handleDeleteSoundPreset,
+  } = useMidiSoundPresets(midi);
 
   const midiSoundState = useMidiSoundState({
     outputChannel: midiOutputChannel,
@@ -920,76 +610,6 @@ function App() {
     pressedNotes: pressedNoteNumbers,
     lastNoteOn: midi.keyboard.lastNote?.note ?? null,
   });
-
-  const handleChangeMidiOutputChannel = useCallback((nextChannel: number) => {
-    const clamped = Math.max(1, Math.min(16, Math.round(nextChannel)));
-    setMidiOutputChannel(clamped);
-    try {
-      window.localStorage.setItem(MIDI_OUTPUT_CHANNEL_STORAGE_KEY, String(clamped));
-    } catch {
-      // Ignore storage errors.
-    }
-  }, []);
-
-  const handleSaveSoundPreset = useCallback(
-    (
-      name: string,
-      toneId: string,
-      ccValues: Record<number, number>,
-      tuningHz: number,
-      transposeSemitones: number
-    ) => {
-      const next: RolandSoundPreset = {
-        id: `midi-preset-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        name,
-        toneId,
-        ccValues,
-        tuningHz,
-        transposeSemitones,
-      };
-      setSoundPresets((prev) => {
-        const updated = [next, ...prev];
-        writeStoredSoundPresets(updated);
-        return updated;
-      });
-      setActiveSoundPresetId(next.id);
-    },
-    []
-  );
-
-  const handleApplySoundPreset = useCallback(
-    (preset: RolandSoundPreset) => {
-      const tone = ROLAND_FP30X_TONES.find((t) => t.id === preset.toneId);
-      if (tone) {
-        midi.sendTone(tone.msb, tone.lsb, tone.pc, midiOutputChannel);
-      }
-      for (const [cc, val] of Object.entries(preset.ccValues)) {
-        midi.sendControlChange(Number(cc), val, midiOutputChannel);
-      }
-      const tuning = FP30X_TUNING_PRESETS.find((p) => p.hz === preset.tuningHz);
-      if (tuning) {
-        midi.sendRpn(0x00, 0x01, tuning.msb, tuning.lsb, midiOutputChannel);
-      }
-      midi.sendRpn(
-        0x00,
-        0x02,
-        64 + Math.max(-12, Math.min(12, Math.round(preset.transposeSemitones))),
-        undefined,
-        midiOutputChannel
-      );
-      setActiveSoundPresetId(preset.id);
-    },
-    [midi, midiOutputChannel]
-  );
-
-  const handleDeleteSoundPreset = useCallback((id: string) => {
-    setSoundPresets((prev) => {
-      const updated = prev.filter((p) => p.id !== id);
-      writeStoredSoundPresets(updated);
-      return updated;
-    });
-    setActiveSoundPresetId((prev) => (prev === id ? null : prev));
-  }, []);
 
   const handleSaveRepertoirePreset = useCallback(
     (name: string) => {
@@ -1055,56 +675,10 @@ function App() {
     ]
   );
 
-  const toggleMinimizePresets = useCallback(() => {
-    setPresetsMinimized((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem(PRESETS_MINIMIZED_STORAGE_KEY, next ? '1' : '0');
-      } catch {
-        // Ignore storage failures in restricted contexts.
-      }
-      void setUserSetting('presetsMinimized', next).catch(() => undefined);
-      return next;
-    });
-  }, []);
-
-  const toggleMinimizeCard = useCallback((id: CardId) => {
-    setMinimizedCards((prev) => {
-      const next = { ...prev, [id]: !prev[id] };
-      try {
-        window.localStorage.setItem(MINIMIZED_CARDS_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // Ignore storage failures in restricted contexts.
-      }
-      void setUserSetting('minimizedCards', next).catch(() => undefined);
-      return next;
-    });
-  }, []);
-
   const handleDragEnd = (event: DragEndEvent) => {
     const id = event.active.id as CardId;
     if (id !== 'metronome' && id !== 'pomodoro' && id !== 'repertoire') return;
     layout.moveBy(id, event.delta);
-  };
-
-  const handleToolbarDragEnd = (event: DragEndEvent) => {
-    const { active, over } = event;
-    if (!over || active.id === over.id) return;
-    setToolbarOrder((prev) => {
-      const oldIndex = prev.indexOf(active.id as ToolbarButtonId);
-      const newIndex = prev.indexOf(over.id as ToolbarButtonId);
-      if (oldIndex === -1 || newIndex === -1) return prev;
-      const next = [...prev];
-      const [moved] = next.splice(oldIndex, 1);
-      next.splice(newIndex, 0, moved);
-      try {
-        window.localStorage.setItem(TOOLBAR_ORDER_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // Ignore storage failures in restricted contexts.
-      }
-      void setUserSetting('toolbarOrder', next).catch(() => undefined);
-      return next;
-    });
   };
 
   const handleExportDb = useCallback(async () => {
@@ -1154,6 +728,34 @@ function App() {
   const drawerBottomOffset = isStudioView
     ? (pianoDockCollapsed ? 60 : PIANO_DOCK_HEIGHTS[pianoDockSize] + 84)
     : 72;
+
+  const settingsSlot = (
+    <Suspense fallback={null}>
+      <SettingsDialog
+        activeUser={activeUser}
+        users={users}
+        onSelectUser={handleSelectUser}
+        pomodoroSoundEnabled={pomodoroSoundEnabled}
+        onTogglePomodoroSound={handleTogglePomodoroSound}
+        metronomeSound={metronomeSound}
+        onChangeMetronomeSound={handleChangeMetronomeSound}
+        metronomeVolume={metronomeVolume}
+        onChangeMetronomeVolume={handleChangeMetronomeVolume}
+        cardGap={cardGap}
+        onChangeCardGap={handleChangeCardGap}
+        particlesMode={particlesMode}
+        onChangeParticlesMode={handleChangeParticlesMode}
+        borderGlowEnabled={borderGlowEnabled}
+        onToggleBorderGlow={handleToggleBorderGlow}
+        appTheme={appTheme}
+        onChangeAppTheme={handleChangeAppTheme}
+        fontScale={fontScale}
+        onChangeFontScale={handleChangeFontScale}
+        onExportDb={handleExportDb}
+        onImportDb={handleImportDb}
+      />
+    </Suspense>
+  );
 
   return (
     <main
@@ -1222,31 +824,7 @@ function App() {
             isFullscreen,
             onToggleFullscreen: handleToggleFullscreen,
             shortcutsSlot: <ShortcutsPopover side="bottom" />,
-            settingsSlot: (
-              <SettingsDialog
-                activeUser={activeUser}
-                users={users}
-                onSelectUser={handleSelectUser}
-                pomodoroSoundEnabled={pomodoroSoundEnabled}
-                onTogglePomodoroSound={handleTogglePomodoroSound}
-                metronomeSound={metronomeSound}
-                onChangeMetronomeSound={handleChangeMetronomeSound}
-                metronomeVolume={metronomeVolume}
-                onChangeMetronomeVolume={handleChangeMetronomeVolume}
-                cardGap={cardGap}
-                onChangeCardGap={handleChangeCardGap}
-                particlesMode={particlesMode}
-                onChangeParticlesMode={handleChangeParticlesMode}
-                borderGlowEnabled={borderGlowEnabled}
-                onToggleBorderGlow={handleToggleBorderGlow}
-                appTheme={appTheme}
-                onChangeAppTheme={handleChangeAppTheme}
-                fontScale={fontScale}
-                onChangeFontScale={handleChangeFontScale}
-                onExportDb={handleExportDb}
-                onImportDb={handleImportDb}
-              />
-            ),
+            settingsSlot,
           }}
           pianoDock={{
             midi,
@@ -1477,33 +1055,7 @@ function App() {
           toolbarOrder={toolbarOrder}
           onToolbarDragEnd={handleToolbarDragEnd}
           onEnterStudioMode={() => handleChangeWorkspaceMode('studio')}
-          settingsSlot={
-            <Suspense fallback={null}>
-              <SettingsDialog
-                activeUser={activeUser}
-                users={users}
-                onSelectUser={handleSelectUser}
-                pomodoroSoundEnabled={pomodoroSoundEnabled}
-                onTogglePomodoroSound={handleTogglePomodoroSound}
-                metronomeSound={metronomeSound}
-                onChangeMetronomeSound={handleChangeMetronomeSound}
-                metronomeVolume={metronomeVolume}
-                onChangeMetronomeVolume={handleChangeMetronomeVolume}
-                cardGap={cardGap}
-                onChangeCardGap={handleChangeCardGap}
-                particlesMode={particlesMode}
-                onChangeParticlesMode={handleChangeParticlesMode}
-                borderGlowEnabled={borderGlowEnabled}
-                onToggleBorderGlow={handleToggleBorderGlow}
-                appTheme={appTheme}
-                onChangeAppTheme={handleChangeAppTheme}
-                fontScale={fontScale}
-                onChangeFontScale={handleChangeFontScale}
-                onExportDb={handleExportDb}
-                onImportDb={handleImportDb}
-              />
-            </Suspense>
-          }
+          settingsSlot={settingsSlot}
         />
       )}
 
