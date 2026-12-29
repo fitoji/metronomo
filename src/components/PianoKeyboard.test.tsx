@@ -97,13 +97,6 @@ describe('MidiPracticeCard viewport controls', () => {
         calibrationOffsetMs={0}
         onChangeCalibrationOffset={vi.fn()}
         onResetRhythmStats={vi.fn()}
-        outputChannel={4}
-        onChangeOutputChannel={vi.fn()}
-        soundPresets={[]}
-        activeSoundPresetId={null}
-        onSaveSoundPreset={vi.fn()}
-        onApplySoundPreset={vi.fn()}
-        onDeleteSoundPreset={vi.fn()}
       />
     );
 

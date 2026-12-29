@@ -10,7 +10,7 @@ import {
 
 describe('getValidWindowStarts & clampPianoWindowStart', () => {
   test('never starts or ends on a black key and stays within A0..C8', () => {
-    for (const span of [25, 37, 88] as const) {
+    for (const span of [25, 37, 61, 88] as const) {
       const starts = getValidWindowStarts(span);
       expect(starts.length).toBeGreaterThan(0);
       for (const start of starts) {

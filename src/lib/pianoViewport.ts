@@ -1,6 +1,7 @@
 import { isBlackKey } from '@/lib/midi';
 
-export type PianoKeySpan = 25 | 37 | 88;
+export type PianoKeySpan = 25 | 37 | 61 | 88;
+export const PIANO_KEY_SPANS: readonly PianoKeySpan[] = [25, 37, 61, 88];
 
 export const PIANO_MIN_MIDI = 21;
 export const PIANO_MAX_MIDI = 108;
@@ -133,7 +134,7 @@ export function readStoredPianoKeySpan(
   if (!storage) return DEFAULT_PIANO_KEY_SPAN;
   try {
     const raw = Number(storage.getItem(PIANO_KEY_SPAN_STORAGE_KEY));
-    if (raw === 25 || raw === 37 || raw === 88) return raw;
+    if (raw === 25 || raw === 37 || raw === 61 || raw === 88) return raw;
     return DEFAULT_PIANO_KEY_SPAN;
   } catch {
     return DEFAULT_PIANO_KEY_SPAN;

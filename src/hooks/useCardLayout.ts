@@ -156,9 +156,14 @@ export function useCardLayout(
     window.addEventListener('resize', handleResize);
 
     let observer: ResizeObserver | null = null;
-    if (typeof ResizeObserver !== 'undefined' && containerRef.current) {
+    if (typeof ResizeObserver !== 'undefined') {
       observer = new ResizeObserver(handleResize);
-      observer.observe(containerRef.current);
+      if (containerRef.current) {
+        observer.observe(containerRef.current);
+      }
+      for (const el of Object.values(cardElementsRef.current)) {
+        if (el) observer.observe(el);
+      }
     }
 
     return () => {
@@ -167,12 +172,45 @@ export function useCardLayout(
     };
   }, [containerRef, measureSizes]);
 
+  const cardResizeObserverRef = useRef<ResizeObserver | null>(null);
   const setCardElement = useCallback(
     (id: CardId) => (node: HTMLElement | null) => {
+      const prev = cardElementsRef.current[id];
+      if (prev && cardResizeObserverRef.current) {
+        cardResizeObserverRef.current.unobserve(prev);
+      }
       cardElementsRef.current[id] = node;
+      if (node && typeof ResizeObserver !== 'undefined') {
+        if (!cardResizeObserverRef.current) {
+          cardResizeObserverRef.current = new ResizeObserver(() => {
+            if (!getIsDesktop()) return;
+            const { containerSize, cardSizes } = measureSizes();
+            setPositions((current) => {
+              const next = {
+                metronome: clampPoint(current.metronome, cardSizes.metronome, containerSize),
+                pomodoro: clampPoint(current.pomodoro, cardSizes.pomodoro, containerSize),
+                repertoire: clampPoint(current.repertoire, cardSizes.repertoire, containerSize),
+                midi: clampPoint(current.midi, cardSizes.midi, containerSize),
+              };
+              const changed = (['metronome', 'pomodoro', 'repertoire', 'midi'] as const).some(
+                (key) => next[key].x !== current[key].x || next[key].y !== current[key].y
+              );
+              return changed ? next : current;
+            });
+          });
+        }
+        cardResizeObserverRef.current.observe(node);
+      }
     },
-    []
+    [measureSizes]
   );
+
+  useEffect(() => {
+    return () => {
+      cardResizeObserverRef.current?.disconnect();
+      cardResizeObserverRef.current = null;
+    };
+  }, []);
 
   const moveBy = useCallback(
     (id: CardId, delta: Point) => {

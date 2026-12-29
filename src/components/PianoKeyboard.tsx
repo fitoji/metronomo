@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import {
   Slider,
   SliderControl,
@@ -19,6 +20,7 @@ interface PianoKeyboardProps {
   endNote?: number;
   span?: PianoKeySpan;
   onChangeWindowStart?: (nextStart: number) => void;
+  heightPx?: number;
 }
 
 const TOTAL_PIANO_KEYS = PIANO_MAX_MIDI - PIANO_MIN_MIDI + 1;
@@ -30,12 +32,49 @@ export function PianoKeyboard({
   endNote = 84,
   span = 37,
   onChangeWindowStart,
+  heightPx,
 }: PianoKeyboardProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [measuredWidth, setMeasuredWidth] = useState<number>(0);
+
+  useEffect(() => {
+    if (!heightPx) return;
+    const el = containerRef.current;
+    if (!el) return;
+
+    const update = () => {
+      const next = el.clientWidth || el.getBoundingClientRect().width;
+      if (next > 0) setMeasuredWidth(next);
+    };
+    update();
+
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', update);
+      return () => window.removeEventListener('resize', update);
+    }
+
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [heightPx]);
+
   const sustainedSet = new Set(sustainedNotes);
-  const whiteKeyWidth = span === 88 ? 14 : span === 37 ? 20 : 24;
-  const whiteKeyHeight = 92;
-  const blackKeyWidth = Math.round(whiteKeyWidth * 0.62);
-  const blackKeyHeight = 56;
+  const defaultWhiteKeyWidth =
+    span === 88 ? 14 : span === 61 ? 16 : span === 37 ? 20 : 24;
+
+  let whiteKeyCount = 0;
+  for (let midi = startNote; midi <= endNote; midi += 1) {
+    if (!isBlackKey(midi)) whiteKeyCount += 1;
+  }
+  const safeWhiteKeyCount = Math.max(1, whiteKeyCount);
+
+  const whiteKeyHeight = heightPx ?? 92;
+  const whiteKeyWidth =
+    heightPx && measuredWidth > 0
+      ? measuredWidth / safeWhiteKeyCount
+      : defaultWhiteKeyWidth;
+  const blackKeyWidth = whiteKeyWidth * 0.62;
+  const blackKeyHeight = Math.round(whiteKeyHeight * (heightPx ? 0.6 : 56 / 92));
 
   const whiteKeys: { midi: number; x: number }[] = [];
   const blackKeys: { midi: number; x: number }[] = [];
@@ -128,9 +167,17 @@ export function PianoKeyboard({
         </div>
       )}
 
-      <div className="w-full overflow-hidden rounded-xl border border-stone-800/80 bg-stone-950/70 p-2">
+      <div
+        ref={containerRef}
+        className={
+          heightPx
+            ? 'w-full overflow-hidden rounded-xl border border-stone-800/80 bg-stone-950/80 px-2 py-1.5'
+            : 'w-full overflow-hidden rounded-xl border border-stone-800/80 bg-stone-950/70 p-2'
+        }
+      >
         <svg
           viewBox={`0 0 ${totalWidth} ${whiteKeyHeight}`}
+          style={heightPx ? { height: `${heightPx}px` } : undefined}
           className="w-full h-auto block select-none"
           role="img"
           aria-label={`Teclado MIDI en tiempo real (${midiNumberToNoteName(startNote)} a ${midiNumberToNoteName(endNote)})`}
@@ -144,7 +191,12 @@ export function PianoKeyboard({
                 ? '#b45309'
                 : '#f5f5f4';
             const showLabel =
-              span === 88 ? midi === 60 : midi % 12 === 0;
+              span === 88
+                ? heightPx && measuredWidth >= 1000
+                  ? midi % 12 === 0
+                  : midi === 60
+                : midi % 12 === 0;
+            const fontSize = heightPx ? (span === 88 ? 10 : 11) : span === 88 ? 9 : 8;
             return (
               <g key={midi}>
                 <rect
@@ -152,7 +204,7 @@ export function PianoKeyboard({
                   data-state={isPressed ? 'pressed' : isSustained ? 'sustained' : 'idle'}
                   x={x + 0.5}
                   y={0.5}
-                  width={whiteKeyWidth - 1}
+                  width={Math.max(1, whiteKeyWidth - 1)}
                   height={whiteKeyHeight - 1}
                   rx={3}
                   fill={fill}
@@ -164,9 +216,9 @@ export function PianoKeyboard({
                 {showLabel && (
                   <text
                     x={x + whiteKeyWidth / 2}
-                    y={whiteKeyHeight - 7}
+                    y={whiteKeyHeight - (heightPx ? 8 : 7)}
                     textAnchor="middle"
-                    fontSize={span === 88 ? 9 : 8}
+                    fontSize={fontSize}
                     fontWeight={600}
                     fill={isPressed || isSustained ? '#1c1917' : '#78716c'}
                     className="pointer-events-none select-none"
