@@ -32,6 +32,7 @@ export interface PomodoroPanelProps {
   onToggleCountIn: (enabled: boolean) => void;
   onStartPractice: () => void;
   saveError: boolean;
+  compact?: boolean;
   className?: string;
 }
 
@@ -44,11 +45,12 @@ export function PomodoroPanel({
   onToggleCountIn,
   onStartPractice,
   saveError,
+  compact = false,
   className,
 }: PomodoroPanelProps) {
   return (
-    <div className={cn('p-8', className)}>
-      <div className="flex items-center justify-between mb-6">
+    <div className={cn(compact ? 'p-5' : 'p-8', className)}>
+      <div className={cn('flex items-center justify-between', compact ? 'mb-4' : 'mb-6')}>
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-full bg-amber-400/10 border border-amber-300/25 flex items-center justify-center">
             <Timer className="w-4 h-4 text-amber-300" />
@@ -57,7 +59,7 @@ export function PomodoroPanel({
             <h2 className="text-sm font-semibold text-stone-100">Tiempo de práctica</h2>
           </div>
         </div>
-        <div className="flex items-center gap-3 pr-7">
+        <div className={cn('flex items-center gap-3', !compact && 'pr-7')}>
           <div className="text-right">
             <div className="flex items-center justify-end gap-1.5 text-sm text-stone-400">
               <Check className="w-4 h-4 text-amber-400" />
@@ -94,7 +96,7 @@ export function PomodoroPanel({
         </div>
       </div>
 
-      <div className="mb-5">
+      <div className={compact ? 'mb-3' : 'mb-5'}>
         <div className="relative flex items-center">
           <BookOpen
             className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-stone-500"
@@ -112,12 +114,15 @@ export function PomodoroPanel({
         </div>
       </div>
 
-      <div className="text-center mb-5">
+      <div className={cn('text-center', compact ? 'mb-3' : 'mb-5')}>
         <span
           data-testid="practice-timer"
           role="timer"
           aria-label={`Tiempo restante: ${String(practice.minutes).padStart(2, '0')}:${String(practice.seconds).padStart(2, '0')}`}
-          className="text-5xl font-bold tabular-nums tracking-tighter text-amber-300"
+          className={cn(
+            'font-bold tabular-nums tracking-tighter text-amber-300',
+            compact ? 'text-4xl' : 'text-5xl'
+          )}
         >
           <CountUp
             to={practice.minutes}
@@ -198,7 +203,7 @@ export function PomodoroPanel({
         </div>
       </div>
 
-      <div className="flex items-center justify-center gap-2.5 mb-6">
+      <div className={cn('flex items-center justify-center gap-2.5', compact ? 'mb-4' : 'mb-6')}>
         <Switch
           id="count-in-switch"
           checked={countInEnabled}

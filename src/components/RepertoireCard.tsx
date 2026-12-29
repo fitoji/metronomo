@@ -34,6 +34,7 @@ interface RepertoireCardProps {
   ) => void;
   onDeletePreset: (id: string) => void;
   onResetDoneInActiveList: () => void;
+  embedded?: boolean;
 }
 
 export function RepertoireCard({
@@ -56,6 +57,7 @@ export function RepertoireCard({
   onUpdatePreset,
   onDeletePreset,
   onResetDoneInActiveList,
+  embedded = false,
 }: RepertoireCardProps) {
   const [draftName, setDraftName] = useState('');
   const [showCustomGoal, setShowCustomGoal] = useState(false);
@@ -140,21 +142,10 @@ export function RepertoireCard({
     setEditingItemId(null);
   };
 
-  return (
-    <BorderGlow
-      edgeSensitivity={25}
-      glowColor="40 90 68"
-      backgroundColor="#191613"
-      borderRadius={24}
-      glowRadius={36}
-      glowIntensity={0.95}
-      coneSpread={25}
-      animated
-      colors={['#fbbf24', '#f59e0b', '#fde68a']}
-    >
-      <div className="p-8 space-y-5">
+  const inner = (
+    <div className={cn(embedded ? 'p-5 space-y-4' : 'p-8 space-y-5')}>
         <section aria-label="Meta diaria de práctica">
-          <div className="flex items-center justify-between gap-3 mb-3 pr-7">
+          <div className={cn('flex items-center justify-between gap-3 mb-3', !embedded && 'pr-7')}>
             <div className="flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-full bg-amber-400/10 border border-amber-300/25 flex items-center justify-center">
                 <Target className="w-4 h-4 text-amber-300" aria-hidden="true" />
@@ -541,6 +532,23 @@ export function RepertoireCard({
           )}
         </section>
       </div>
+  );
+
+  if (embedded) return inner;
+
+  return (
+    <BorderGlow
+      edgeSensitivity={25}
+      glowColor="40 90 68"
+      backgroundColor="#191613"
+      borderRadius={24}
+      glowRadius={36}
+      glowIntensity={0.95}
+      coneSpread={25}
+      animated
+      colors={['#fbbf24', '#f59e0b', '#fde68a']}
+    >
+      {inner}
     </BorderGlow>
   );
 }

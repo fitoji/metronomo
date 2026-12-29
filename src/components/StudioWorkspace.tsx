@@ -30,34 +30,40 @@ export function StudioWorkspace({
     >
       <StudioTopBar {...topBar} />
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-4 lg:overflow-hidden lg:p-5">
-        <div
+      <div className="min-h-0 flex-1 overflow-y-auto p-2 lg:flex lg:items-stretch lg:justify-center lg:overflow-hidden lg:p-3">
+        <CardSurface
+          borderGlowEnabled={borderGlowEnabled}
+          borderRadius={20}
+          glowRadius={28}
+          glowIntensity={0.5}
           className={cn(
-            'mx-auto grid h-full min-h-0 w-full gap-4',
-            count === 1 && 'max-w-lg grid-cols-1 place-items-center',
-            count === 2 && 'max-w-5xl grid-cols-1 md:grid-cols-2 items-stretch',
-            count === 3 && 'max-w-[1440px] grid-cols-1 md:grid-cols-2 xl:grid-cols-3 items-stretch',
-            count >= 4 && 'max-w-[1680px] grid-cols-1 md:grid-cols-2 xl:grid-cols-4 items-stretch'
+            'mx-auto flex min-h-0 w-full flex-col overflow-hidden bg-[#191613]/92 backdrop-blur-md lg:h-full',
+            count === 1 && 'max-w-md',
+            count === 2 && 'max-w-4xl',
+            count === 3 && 'max-w-[1440px]',
+            count >= 4 && 'max-w-[1680px]'
           )}
         >
-          {orderedActive.map((panelId) => (
-            <div
-              key={panelId}
-              data-testid={`studio-panel-${panelId}`}
-              className="flex min-h-0 w-full flex-col"
-            >
-              <CardSurface
-                borderGlowEnabled={borderGlowEnabled}
-                borderRadius={24}
-                glowRadius={30}
-                glowIntensity={0.65}
-                className="flex min-h-0 max-h-full w-full flex-col"
+          <div
+            className={cn(
+              'grid min-h-0 flex-1 divide-y divide-stone-800/80 md:divide-y-0 md:divide-x',
+              count === 1 && 'grid-cols-1',
+              count === 2 && 'grid-cols-1 md:grid-cols-2',
+              count === 3 && 'grid-cols-1 md:grid-cols-2 xl:grid-cols-[minmax(360px,1.2fr)_minmax(290px,1fr)_minmax(310px,1.05fr)]',
+              count >= 4 && 'grid-cols-1 md:grid-cols-2 xl:grid-cols-4'
+            )}
+          >
+            {orderedActive.map((panelId) => (
+              <section
+                key={panelId}
+                data-testid={`studio-panel-${panelId}`}
+                className="flex min-h-0 min-w-0 flex-col overflow-y-auto"
               >
-                <div className="min-h-0 flex-1 overflow-y-auto">{panels[panelId]}</div>
-              </CardSurface>
-            </div>
-          ))}
-        </div>
+                {panels[panelId]}
+              </section>
+            ))}
+          </div>
+        </CardSurface>
       </div>
 
       <PianoDock {...pianoDock} />

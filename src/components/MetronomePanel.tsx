@@ -31,6 +31,7 @@ export interface MetronomePanelProps {
   onToggleMute: () => void;
   onStepScale: (direction: 1 | -1) => void;
   onChangeBpm: (bpm: number) => void;
+  compact?: boolean;
   className?: string;
 }
 
@@ -51,6 +52,7 @@ export function MetronomePanel({
   onToggleMute,
   onStepScale,
   onChangeBpm,
+  compact = false,
   className,
 }: MetronomePanelProps) {
   const canDecrement = bpm > MIN_BPM;
@@ -58,7 +60,7 @@ export function MetronomePanel({
   const scaleIndex = MÄLZEL_SCALE.indexOf(bpm);
 
   return (
-    <div className={cn('p-8', className)}>
+    <div className={cn(compact ? 'px-5 pt-4 pb-2' : 'p-8', className)}>
       <BeatIndicators
         timeSignature={timeSignature}
         activeBeat={activeBeat}
@@ -69,17 +71,22 @@ export function MetronomePanel({
         isGapActive={isGapActive}
       />
 
-      <div className="text-center mb-8">
+      <div className={cn('text-center', compact ? 'mb-3' : 'mb-8')}>
         <div className="flex items-baseline justify-center gap-2">
           <span
             data-testid="bpm-value"
-            className="text-7xl font-bold tabular-nums tracking-tighter text-amber-400"
+            className={cn(
+              'font-bold tabular-nums tracking-tighter text-amber-400',
+              compact ? 'text-5xl' : 'text-7xl'
+            )}
           >
             <CountUp to={bpm} from={0} duration={0.45} easing="easeOut" trigger="load" />
           </span>
-          <span className="text-xl text-stone-500 font-medium">BPM</span>
+          <span className={cn('text-stone-500 font-medium', compact ? 'text-base' : 'text-xl')}>
+            BPM
+          </span>
         </div>
-        <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+        <div className={cn('flex flex-wrap items-center justify-center gap-2', compact ? 'mt-2' : 'mt-3')}>
           <Button
             onClick={onCycleTimeSignature}
             aria-label={`Cambiar ritmo: ${timeSignature}`}
@@ -119,7 +126,7 @@ export function MetronomePanel({
         </div>
       </div>
 
-      <div className="flex items-center justify-center gap-4 mb-8">
+      <div className={cn('flex items-center justify-center', compact ? 'gap-3 mb-4' : 'gap-4 mb-8')}>
         <Magnet
           padding={56}
           magnetStrength={3}
@@ -131,9 +138,12 @@ export function MetronomePanel({
             onClick={() => onStepScale(-1)}
             disabled={isPlaying || !canDecrement}
             aria-label="Bajar tempo"
-            className="tempo-step-btn w-12 h-12 rounded-full text-stone-300 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+            className={cn(
+              'tempo-step-btn rounded-full text-stone-300 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60',
+              compact ? 'w-10 h-10' : 'w-12 h-12'
+            )}
           >
-            <Minus className="w-5 h-5" />
+            <Minus className={compact ? 'w-4 h-4' : 'w-5 h-5'} />
           </Button>
         </Magnet>
         <CometDial
@@ -145,8 +155,8 @@ export function MetronomePanel({
           label="Tempo en BPM"
           accent="#fbbf24"
           ink="#fde68a"
-          size={220}
-          thickness={8}
+          size={compact ? 132 : 220}
+          thickness={compact ? 7 : 8}
           disabled={isPlaying}
           onChange={(v) => {
             const index = nearestScaleIndex(v);
@@ -164,9 +174,12 @@ export function MetronomePanel({
             onClick={() => onStepScale(1)}
             disabled={isPlaying || !canIncrement}
             aria-label="Subir tempo"
-            className="tempo-step-btn w-12 h-12 rounded-full text-stone-300 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+            className={cn(
+              'tempo-step-btn rounded-full text-stone-300 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60',
+              compact ? 'w-10 h-10' : 'w-12 h-12'
+            )}
           >
-            <Plus className="w-5 h-5" />
+            <Plus className={compact ? 'w-4 h-4' : 'w-5 h-5'} />
           </Button>
         </Magnet>
       </div>
@@ -184,7 +197,8 @@ export function MetronomePanel({
           onClick={onPlayStop}
           aria-label={isPlaying ? 'Detener metrónomo' : 'Iniciar metrónomo'}
           className={cn(
-            'w-full h-16 rounded-2xl font-semibold text-lg flex items-center justify-center gap-2 transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300',
+            'w-full rounded-2xl font-semibold flex items-center justify-center gap-2 transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300',
+            compact ? 'h-11 text-sm' : 'h-16 text-lg',
             isPlaying
               ? 'bg-red-500/10 border border-red-500/30 text-red-400 hover:bg-red-500/20'
               : 'bg-amber-400 text-stone-950 hover:bg-amber-300 shadow-lg shadow-amber-400/20'

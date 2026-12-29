@@ -1507,34 +1507,36 @@ function App() {
           }}
           panels={{
             metronome: (
-              <div className="space-y-3">
-                <MetronomePanel
-                  bpm={bpm}
-                  timeSignature={timeSignature}
-                  activeBeat={activeBeat}
-                  beatAccents={beatAccents}
-                  gapPattern={gapPattern}
-                  isGapActive={isGapActive}
-                  isPlaying={isPlaying}
-                  isMuted={isMuted}
-                  onPlayStop={handlePlayStop}
-                  onCycleTimeSignature={handleCycleTimeSignature}
-                  onCycleBeatAccent={handleCycleBeatAccent}
-                  onCycleGapPattern={handleCycleGapPattern}
-                  onTapTempo={handleTapTempo}
-                  onToggleMute={toggleMute}
-                  onStepScale={stepScale}
-                  onChangeBpm={changeBpm}
-                />
-                <div className="px-4 pb-4">
-                  <TempoPresets
-                    activeLabel={activePresetLabel}
-                    onSelect={(preset) => changeBpm(preset.bpm)}
-                    disabled={isPlaying}
-                    minimized={presetsMinimized}
-                    onToggleMinimize={toggleMinimizePresets}
+              <div className="flex h-full min-h-0 flex-row items-stretch">
+                <div className="flex min-w-0 flex-1 flex-col justify-center">
+                  <MetronomePanel
+                    bpm={bpm}
+                    timeSignature={timeSignature}
+                    activeBeat={activeBeat}
+                    beatAccents={beatAccents}
+                    gapPattern={gapPattern}
+                    isGapActive={isGapActive}
+                    isPlaying={isPlaying}
+                    isMuted={isMuted}
+                    onPlayStop={handlePlayStop}
+                    onCycleTimeSignature={handleCycleTimeSignature}
+                    onCycleBeatAccent={handleCycleBeatAccent}
+                    onCycleGapPattern={handleCycleGapPattern}
+                    onTapTempo={handleTapTempo}
+                    onToggleMute={toggleMute}
+                    onStepScale={stepScale}
+                    onChangeBpm={changeBpm}
+                    compact
                   />
                 </div>
+                <TempoPresets
+                  activeLabel={activePresetLabel}
+                  onSelect={(preset) => changeBpm(preset.bpm)}
+                  disabled={isPlaying}
+                  minimized={presetsMinimized}
+                  onToggleMinimize={toggleMinimizePresets}
+                  variant="studio"
+                />
               </div>
             ),
             pomodoro: (
@@ -1548,6 +1550,7 @@ function App() {
                   onToggleCountIn={handleToggleCountIn}
                   onStartPractice={handleStartPractice}
                   saveError={saveError}
+                  compact
                 />
                 <AnimatePresence initial={false}>
                   {showStats && (
@@ -1595,6 +1598,7 @@ function App() {
                 onUpdatePreset={handleUpdatePreset}
                 onDeletePreset={handleDeleteRepertoirePreset}
                 onResetDoneInActiveList={handleResetDoneInActiveList}
+                embedded
               />
             ),
             sync: (
@@ -1718,6 +1722,7 @@ function App() {
             disabled={isPlaying}
             minimized={presetsMinimized}
             onToggleMinimize={toggleMinimizePresets}
+            variant="floating"
           />
         </DraggableCard>
 
