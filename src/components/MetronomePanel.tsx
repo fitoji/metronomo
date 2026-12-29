@@ -151,7 +151,7 @@ export function MetronomePanel({
           onClick={onPlayStop}
           aria-label={isPlaying ? 'Detener metrónomo' : 'Iniciar metrónomo'}
           className={cn(
-            'flex h-12 w-full items-center justify-center gap-2 rounded-2xl text-sm font-semibold transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300',
+            'flex h-10 w-full items-center justify-center gap-2 rounded-xl text-sm font-semibold transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300',
             isPlaying
               ? 'border border-red-500/30 bg-red-500/10 text-red-400 hover:bg-red-500/20'
               : 'bg-amber-400 text-stone-950 shadow-lg shadow-amber-400/20 hover:bg-amber-300'
@@ -312,7 +312,7 @@ export function MetronomePanel({
           aria-label={isPlaying ? 'Detener metrónomo' : 'Iniciar metrónomo'}
           className={cn(
             'w-full rounded-2xl font-semibold flex items-center justify-center gap-2 transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300',
-            compact ? 'h-11 text-sm' : 'h-16 text-lg',
+            compact ? 'h-10 text-sm rounded-xl' : 'h-16 text-lg',
             isPlaying
               ? 'bg-red-500/10 border border-red-500/30 text-red-400 hover:bg-red-500/20'
               : 'bg-amber-400 text-stone-950 hover:bg-amber-300 shadow-lg shadow-amber-400/20'

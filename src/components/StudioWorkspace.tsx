@@ -1,4 +1,9 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
+import {
+  Resizable,
+  ResizableHandle,
+  ResizablePanel,
+} from '@ui-sdk/react/resizable';
 import { CardSurface } from '@/components/CardSurface';
 import {
   getPianoDockReserveHeight,
@@ -6,8 +11,69 @@ import {
   type PianoDockProps,
 } from '@/components/PianoDock';
 import { StudioTopBar, type StudioTopBarProps } from '@/components/StudioTopBar';
-import { STUDIO_PANEL_ORDER, type StudioPanelId } from '@/lib/workspace';
+import {
+  STUDIO_PANEL_LABELS,
+  STUDIO_PANEL_ORDER,
+  type StudioPanelId,
+} from '@/lib/workspace';
 import { cn } from '@/lib/utils';
+
+const PANEL_MIN_SIZE: Record<StudioPanelId, number> = {
+  metronome: 16,
+  score: 22,
+  pomodoro: 18,
+  repertoire: 18,
+  sync: 16,
+};
+
+function getDefaultPanelSizes(
+  orderedActive: readonly StudioPanelId[],
+  isFocusLayout: boolean,
+  isReadingPair: boolean
+): number[] {
+  const count = orderedActive.length;
+  if (count <= 1) return [100];
+  if (isFocusLayout) return [22, 78];
+  if (isReadingPair) return [38, 62];
+  if (count === 3 && orderedActive[0] === 'metronome') {
+    return [36, 31, 33];
+  }
+  const even = Math.floor((100 / count) * 10) / 10;
+  const sizes = Array.from({ length: count }, () => even);
+  const diff = 100 - sizes.reduce((acc, v) => acc + v, 0);
+  sizes[sizes.length - 1] = Number((sizes[sizes.length - 1] + diff).toFixed(1));
+  return sizes;
+}
+
+function getStorageKey(panelKey: string): string {
+  return `metronomo:studio-resizable:${panelKey}:v1`;
+}
+
+function readStoredPanelSizes(
+  panelKey: string,
+  expectedCount: number
+): number[] | null {
+  try {
+    const raw = window.localStorage.getItem(getStorageKey(panelKey));
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.length !== expectedCount) return null;
+    if (!parsed.every((v) => typeof v === 'number' && Number.isFinite(v) && v >= 5)) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredPanelSizes(panelKey: string, sizes: readonly number[]): void {
+  try {
+    window.localStorage.setItem(getStorageKey(panelKey), JSON.stringify(sizes));
+  } catch {
+    // Ignore storage errors.
+  }
+}
 
 export interface StudioWorkspaceProps {
   topBar: StudioTopBarProps;
@@ -26,7 +92,6 @@ export function StudioWorkspace({
 }: StudioWorkspaceProps) {
   const orderedActive = STUDIO_PANEL_ORDER.filter((id) => activePanels.includes(id));
   const count = orderedActive.length;
-
   const isOnlyScore = count === 1 && orderedActive[0] === 'score';
   const isFocusLayout =
     topBar.activePreset === 'focus' &&
@@ -43,6 +108,11 @@ export function StudioWorkspace({
     pianoDock.collapsed,
     pianoDock.dockSize
   );
+
+  const panelKey = `${topBar.activePreset ?? 'custom'}:${orderedActive.join(',')}`;
+  const defaultSizes =
+    readStoredPanelSizes(panelKey, count) ??
+    getDefaultPanelSizes(orderedActive, isFocusLayout, isReadingPair);
 
   return (
     <div
@@ -64,38 +134,48 @@ export function StudioWorkspace({
             'mx-auto flex min-h-0 w-full flex-col overflow-hidden bg-[#191613]/92 backdrop-blur-md lg:h-full',
             isOnlyScore && 'max-w-3xl',
             count === 1 && !isOnlyScore && 'max-w-md',
-            isFocusLayout && 'max-w-7xl',
-            isReadingPair && 'max-w-6xl',
-            count === 2 && !isFocusLayout && !isReadingPair && 'max-w-4xl',
-            count === 3 && 'max-w-[1440px]',
-            count === 4 && 'max-w-[1680px]',
-            count >= 5 && 'max-w-[1800px]'
+            count >= 2 && 'max-w-[1800px]'
           )}
         >
-          <div
-            className={cn(
-              'grid min-h-0 flex-1 divide-y divide-stone-800/80 md:divide-y-0 md:divide-x',
-              count === 1 && 'grid-cols-1',
-              isFocusLayout && 'grid-cols-1 md:grid-cols-[240px_1fr]',
-              isReadingPair &&
-                'grid-cols-1 md:grid-cols-2 xl:grid-cols-[minmax(370px,0.9fr)_minmax(440px,1.35fr)]',
-              count === 2 && !isFocusLayout && !isReadingPair && 'grid-cols-1 md:grid-cols-2',
-              count === 3 &&
-                'grid-cols-1 md:grid-cols-2 xl:grid-cols-[minmax(360px,1.2fr)_minmax(290px,1fr)_minmax(310px,1.05fr)]',
-              count === 4 && 'grid-cols-1 md:grid-cols-2 xl:grid-cols-4',
-              count >= 5 && 'grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5'
-            )}
-          >
-            {orderedActive.map((panelId) => (
-              <section
-                key={panelId}
-                data-testid={`studio-panel-${panelId}`}
-                className="flex min-h-0 min-w-0 flex-col overflow-y-auto"
-              >
-                {panels[panelId]}
-              </section>
-            ))}
-          </div>
+          {count <= 1 ? (
+            <section
+              data-testid={`studio-panel-${orderedActive[0]}`}
+              className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto"
+            >
+              {panels[orderedActive[0]]}
+            </section>
+          ) : (
+            <Resizable
+              key={panelKey}
+              orientation="horizontal"
+              defaultLayout={defaultSizes}
+              onLayoutChange={(next) => writeStoredPanelSizes(panelKey, next)}
+              className="flex min-h-0 w-full flex-1 items-stretch"
+            >
+              {orderedActive.map((panelId, idx) => (
+                <Fragment key={panelId}>
+                  {idx > 0 && (
+                    <ResizableHandle
+                      aria-label={`Ajustar tamaño entre ${STUDIO_PANEL_LABELS[orderedActive[idx - 1]]} y ${STUDIO_PANEL_LABELS[panelId]}`}
+                      className="relative z-10 w-px shrink-0 cursor-col-resize bg-stone-800/80 transition-colors hover:bg-amber-400/70 focus-visible:bg-amber-400 focus-visible:outline-none data-[dragging]:bg-amber-400 before:absolute before:inset-y-0 before:-left-1.5 before:-right-1.5 before:content-['']"
+                    />
+                  )}
+                  <ResizablePanel
+                    id={panelId}
+                    minSize={PANEL_MIN_SIZE[panelId]}
+                    className="flex min-h-0 min-w-0 flex-col overflow-y-auto"
+                  >
+                    <section
+                      data-testid={`studio-panel-${panelId}`}
+                      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto"
+                    >
+                      {panels[panelId]}
+                    </section>
+                  </ResizablePanel>
+                </Fragment>
+              ))}
+            </Resizable>
+          )}
         </CardSurface>
       </div>
 

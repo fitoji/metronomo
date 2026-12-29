@@ -1,6 +1,18 @@
 import { useState } from 'react';
 import { Button } from '@ui-sdk/react/button';
 import {
+  Combobox,
+  ComboboxContent,
+  ComboboxEmpty,
+  ComboboxGroup,
+  ComboboxGroupLabel,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxItemIndicator,
+  ComboboxList,
+  ComboboxTrigger,
+} from '@ui-sdk/react/combobox';
+import {
   Drawer,
   DrawerClose,
   DrawerContent,
@@ -14,7 +26,7 @@ import {
   SliderThumb,
   SliderTrack,
 } from '@ui-sdk/react/slider';
-import { BookmarkPlus, RotateCcw, Sliders, Star, Trash2, X } from 'lucide-react';
+import { BookmarkPlus, Check, ChevronDown, RotateCcw, Sliders, Star, Trash2, X } from 'lucide-react';
 import {
   CC_SLIDER_CONFIG,
   type UseMidiSoundStateResult,
@@ -188,43 +200,93 @@ export function MidiSoundDrawer({
 
           <div className="space-y-2">
             <div className="flex items-center gap-1.5">
-              <select
-                aria-label="Seleccionar tono Roland FP-30X"
-                value={midi.activeToneId ?? ''}
-                onChange={(e) => {
-                  const found = ROLAND_FP30X_TONES.find((t) => t.id === e.target.value);
-                  if (found) {
-                    midi.sendTone(found.msb, found.lsb, found.pc, outputChannel);
-                  }
-                }}
-                className="min-h-9 flex-1 min-w-0 rounded-xl border border-stone-700/80 bg-stone-900/90 px-3 py-1.5 text-xs text-stone-100 focus:border-amber-400/50 focus:outline-none"
-              >
-                <option value="" disabled>
-                  Elegir sonido (56 tonos oficiales)...
-                </option>
-                {favoriteToneIds.length > 0 && (
-                  <optgroup label="★ Favoritos">
-                    {favoriteToneIds.map((favId) => {
-                      const tone = ROLAND_FP30X_TONES.find((t) => t.id === favId);
-                      if (!tone) return null;
-                      return (
-                        <option key={`fav-${tone.id}`} value={tone.id}>
-                          ★ {tone.name}
-                        </option>
-                      );
-                    })}
-                  </optgroup>
-                )}
-                {TONE_CATEGORIES.map((category) => (
-                  <optgroup key={category} label={category}>
-                    {ROLAND_FP30X_TONES.filter((t) => t.category === category).map((tone) => (
-                      <option key={tone.id} value={tone.id}>
-                        {tone.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
+              <div className="min-w-0 flex-1">
+                <Combobox
+                  value={midi.activeToneId ?? null}
+                  onValueChange={(nextValue) => {
+                    const id = typeof nextValue === 'string' ? nextValue : null;
+                    if (!id) return;
+                    const found = ROLAND_FP30X_TONES.find((t) => t.id === id);
+                    if (found) {
+                      midi.sendTone(found.msb, found.lsb, found.pc, outputChannel);
+                    }
+                  }}
+                >
+                  <div className="relative flex items-center">
+                    <ComboboxInput
+                      aria-label="Buscar o seleccionar tono Roland FP-30X"
+                      placeholder="Buscar tono (56 sonidos)..."
+                      className="min-h-9 w-full rounded-xl border border-stone-700/80 bg-stone-900/90 py-1.5 pl-3 pr-8 text-xs text-stone-100 placeholder:text-stone-500 focus:border-amber-400/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/40"
+                    />
+                    <ComboboxTrigger
+                      aria-label="Mostrar catálogo de tonos Roland FP-30X"
+                      className="absolute right-1.5 flex h-7 w-7 items-center justify-center rounded-lg text-stone-400 transition-colors hover:bg-stone-800 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+                    >
+                      <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                    </ComboboxTrigger>
+                  </div>
+                  <ComboboxContent
+                    sideOffset={6}
+                    className="z-50 max-h-64 w-[var(--anchor-width)] overflow-y-auto rounded-xl border border-stone-700/90 bg-[#191613] p-1.5 text-stone-100 shadow-2xl shadow-black/70"
+                  >
+                    <ComboboxEmpty className="px-2.5 py-3 text-center text-[11px] text-stone-400">
+                      Sin tonos que coincidan.
+                    </ComboboxEmpty>
+                    <ComboboxList className="space-y-1">
+                      {favoriteToneIds.length > 0 && (
+                        <ComboboxGroup>
+                          <ComboboxGroupLabel className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-amber-300/80">
+                            ★ Favoritos
+                          </ComboboxGroupLabel>
+                          {favoriteToneIds.map((favId) => {
+                            const tone = ROLAND_FP30X_TONES.find((t) => t.id === favId);
+                            if (!tone) return null;
+                            return (
+                              <ComboboxItem
+                                key={`fav-${tone.id}`}
+                                value={tone.id}
+                                label={tone.name}
+                                className="flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs text-stone-200 outline-none data-[highlighted]:bg-amber-400/15 data-[highlighted]:text-amber-200 data-[selected]:font-semibold"
+                              >
+                                <span className="truncate">★ {tone.name}</span>
+                                <ComboboxItemIndicator>
+                                  <Check className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+                                </ComboboxItemIndicator>
+                              </ComboboxItem>
+                            );
+                          })}
+                        </ComboboxGroup>
+                      )}
+                      {TONE_CATEGORIES.map((category) => {
+                        const categoryTones = ROLAND_FP30X_TONES.filter(
+                          (t) => t.category === category && !favoriteToneIds.includes(t.id)
+                        );
+                        if (categoryTones.length === 0) return null;
+                        return (
+                          <ComboboxGroup key={category}>
+                            <ComboboxGroupLabel className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-stone-500">
+                              {category}
+                            </ComboboxGroupLabel>
+                            {categoryTones.map((tone) => (
+                              <ComboboxItem
+                                key={tone.id}
+                                value={tone.id}
+                                label={tone.name}
+                                className="flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs text-stone-200 outline-none data-[highlighted]:bg-amber-400/15 data-[highlighted]:text-amber-200 data-[selected]:font-semibold"
+                              >
+                                <span className="truncate">{tone.name}</span>
+                                <ComboboxItemIndicator>
+                                  <Check className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+                                </ComboboxItemIndicator>
+                              </ComboboxItem>
+                            ))}
+                          </ComboboxGroup>
+                        );
+                      })}
+                    </ComboboxList>
+                  </ComboboxContent>
+                </Combobox>
+              </div>
 
               <Button
                 onClick={() => {

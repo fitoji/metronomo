@@ -143,9 +143,9 @@ export function RepertoireCard({
   };
 
   const inner = (
-    <div className={cn(embedded ? 'p-5 space-y-4' : 'p-8 space-y-5')}>
-        <section aria-label="Meta diaria de práctica">
-          <div className={cn('flex items-center justify-between gap-3 mb-3', !embedded && 'pr-7')}>
+    <div className={cn('min-w-0', embedded ? 'p-4 space-y-4' : 'p-8 space-y-5')}>
+        <section aria-label="Meta diaria de práctica" className="min-w-0">
+          <div className={cn('flex flex-wrap items-center justify-between gap-2 mb-3', !embedded && 'pr-7')}>
             <div className="flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-full bg-amber-400/10 border border-amber-300/25 flex items-center justify-center">
                 <Target className="w-4 h-4 text-amber-300" aria-hidden="true" />
@@ -178,7 +178,7 @@ export function RepertoireCard({
             </ProgressTrack>
           </Progress>
 
-          <div className="grid grid-cols-4 gap-1.5">
+          <div className="flex flex-wrap gap-1.5">
             {DAILY_GOAL_OPTIONS.map((minutes) => {
               const active = minutes === dailyGoalMinutes;
               const label = minutes === 120 ? '2h' : `${minutes}m`;
@@ -193,7 +193,7 @@ export function RepertoireCard({
                   aria-label={minutes === 120 ? 'Meta de 2 horas' : `Meta de ${minutes} minutos`}
                   aria-pressed={active}
                   className={cn(
-                    'rounded-lg border py-1.5 text-xs font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60',
+                    'flex-1 min-w-[44px] rounded-lg border px-1.5 py-1.5 text-xs font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60',
                     active
                       ? 'border-amber-400/50 bg-amber-400/15 text-amber-200'
                       : 'border-stone-800 bg-stone-900/60 text-stone-400 hover:border-amber-400/30 hover:text-stone-200'
@@ -212,13 +212,13 @@ export function RepertoireCard({
               aria-label="Meta diaria personalizada"
               aria-pressed={isCustomGoal || showCustomGoal}
               className={cn(
-                'rounded-lg border py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60',
+                'flex-1 min-w-[60px] truncate rounded-lg border px-2 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60',
                 isCustomGoal || showCustomGoal
                   ? 'border-amber-400/50 bg-amber-400/15 text-amber-200'
                   : 'border-stone-800 bg-stone-900/60 text-stone-400 hover:border-amber-400/30 hover:text-stone-200'
               )}
             >
-              {isCustomGoal ? `Custom (${dailyGoalMinutes}m)` : 'Custom'}
+              {isCustomGoal ? `${dailyGoalMinutes}m` : 'Custom'}
             </Button>
           </div>
 

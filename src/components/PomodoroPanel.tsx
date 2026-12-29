@@ -251,7 +251,10 @@ export function PomodoroPanel({
           >
             <Button
               onClick={practice.pause}
-              className="w-full h-12 rounded-xl border border-orange-300/30 bg-orange-400/10 text-orange-300 font-medium flex items-center justify-center gap-2 hover:bg-orange-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-300/60 transition-colors active:scale-[0.98]"
+              className={cn(
+                'w-full rounded-xl border border-orange-300/30 bg-orange-400/10 px-3 text-orange-300 font-medium flex items-center justify-center gap-2 hover:bg-orange-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-300/60 transition-colors active:scale-[0.98]',
+                compact ? 'h-10 text-xs' : 'h-12'
+              )}
             >
               <Pause className="w-4 h-4 fill-current" />
               Pausar
@@ -269,7 +272,8 @@ export function PomodoroPanel({
             <Button
               onClick={onStartPractice}
               className={cn(
-                'w-full h-12 rounded-xl font-semibold flex items-center justify-center gap-2 focus-visible:outline-none transition-colors active:scale-[0.98]',
+                'w-full rounded-xl px-3 font-semibold flex items-center justify-center gap-2 focus-visible:outline-none transition-colors active:scale-[0.98]',
+                compact ? 'h-10 text-xs' : 'h-12',
                 isCountingIn
                   ? 'border border-amber-400/40 bg-amber-400/15 text-amber-200 hover:bg-amber-400/25 focus-visible:ring-2 focus-visible:ring-amber-400/60'
                   : 'bg-amber-400 text-stone-950 hover:bg-amber-300 shadow-lg shadow-amber-500/20 focus-visible:ring-2 focus-visible:ring-amber-300'
@@ -277,13 +281,19 @@ export function PomodoroPanel({
             >
               {isCountingIn ? (
                 <>
-                  <Square className="w-4 h-4 fill-current" />
-                  Cancelar cuenta previa
+                  <Square className={cn('fill-current shrink-0', compact ? 'w-3.5 h-3.5' : 'w-4 h-4')} />
+                  <span className="truncate">Cancelar cuenta previa</span>
                 </>
               ) : (
                 <>
-                  <Play className="w-4 h-4 fill-current" />
-                  {practice.status === 'paused' ? 'Continuar' : 'Iniciar tiempo de práctica'}
+                  <Play className={cn('fill-current shrink-0', compact ? 'w-3.5 h-3.5' : 'w-4 h-4')} />
+                  <span className="truncate">
+                    {practice.status === 'paused'
+                      ? 'Continuar'
+                      : compact
+                        ? 'Iniciar práctica'
+                        : 'Iniciar tiempo de práctica'}
+                  </span>
                 </>
               )}
             </Button>
