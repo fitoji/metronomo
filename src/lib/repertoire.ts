@@ -7,6 +7,8 @@ export interface RepertoirePreset {
   bpm: number;
   timeSignature: TimeSignature;
   done: boolean;
+  midiToneId?: string;
+  midiSoundPresetId?: string;
 }
 
 export interface RepertoireList {
@@ -48,6 +50,10 @@ function parsePreset(item: unknown): RepertoirePreset | null {
     bpm: r.bpm,
     timeSignature: r.timeSignature as TimeSignature,
     done: Boolean(r.done),
+    ...(typeof r.midiToneId === 'string' ? { midiToneId: r.midiToneId } : {}),
+    ...(typeof r.midiSoundPresetId === 'string'
+      ? { midiSoundPresetId: r.midiSoundPresetId }
+      : {}),
   };
 }
 

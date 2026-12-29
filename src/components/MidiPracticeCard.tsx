@@ -7,14 +7,19 @@ import {
   SliderThumb,
   SliderTrack,
 } from '@ui-sdk/react/slider';
-import { AlertTriangle, ChevronDown, Gauge, Music2, Piano, Plug, PlugZap, RotateCcw, Sliders } from 'lucide-react';
+import { AlertTriangle, BookmarkPlus, ChevronDown, Gauge, Music2, Piano, Plug, PlugZap, RotateCcw, Sliders, Star, Trash2 } from 'lucide-react';
 import BorderGlow from '@/components/BorderGlow';
 import { PianoKeyboard } from '@/components/PianoKeyboard';
 import { detectChord, type DetectedChord } from '@/lib/chords';
 import { midiNumberToNoteName } from '@/lib/midi';
 import {
-  ROLAND_FP30X_DEFAULT_OUTPUT_CHANNEL,
+  FP30X_TUNING_PRESETS,
+  readStoredFavoriteToneIds,
   ROLAND_FP30X_TONES,
+  toggleFavoriteToneId,
+  writeStoredFavoriteToneIds,
+  type RolandSoundPreset,
+  type RolandToneCategory,
 } from '@/lib/rolandFp30x';
 import type {
   RhythmEvaluation,
@@ -24,7 +29,27 @@ import type {
 import type { UseMidiInputResult } from '@/hooks/useMidiInput';
 import { cn } from '@/lib/utils';
 
-const OUTPUT_CHANNEL_STORAGE_KEY = 'metronomo:midi-output-channel:v1';
+const TONE_CATEGORIES: readonly RolandToneCategory[] = ['Piano', 'E.Piano', 'Other'];
+
+const CC_SLIDER_CONFIG = [
+  { cc: 7, label: 'Volumen (CC#7)', defaultValue: 100, relative: false },
+  { cc: 91, label: 'Reverb (CC#91)', defaultValue: 40, relative: false },
+  { cc: 93, label: 'Chorus (CC#93)', defaultValue: 0, relative: false },
+  { cc: 74, label: 'Brillo / Cutoff (CC#74)', defaultValue: 64, relative: true },
+  { cc: 71, label: 'Resonancia (CC#71)', defaultValue: 64, relative: true },
+  { cc: 73, label: 'Ataque (CC#73)', defaultValue: 64, relative: true },
+  { cc: 72, label: 'Release (CC#72)', defaultValue: 64, relative: true },
+] as const;
+
+type CcValuesMap = Record<number, number>;
+
+function createDefaultCcValues(): CcValuesMap {
+  const map: CcValuesMap = {};
+  for (const item of CC_SLIDER_CONFIG) {
+    map[item.cc] = item.defaultValue;
+  }
+  return map;
+}
 
 interface MidiPracticeCardProps {
   midi: UseMidiInputResult;
@@ -36,6 +61,19 @@ interface MidiPracticeCardProps {
   calibrationOffsetMs: number;
   onChangeCalibrationOffset: (offsetMs: number) => void;
   onResetRhythmStats: () => void;
+  outputChannel: number;
+  onChangeOutputChannel: (channel: number) => void;
+  soundPresets: RolandSoundPreset[];
+  activeSoundPresetId: string | null;
+  onSaveSoundPreset: (
+    name: string,
+    toneId: string,
+    ccValues: Record<number, number>,
+    tuningHz: number,
+    transposeSemitones: number
+  ) => void;
+  onApplySoundPreset: (preset: RolandSoundPreset) => void;
+  onDeleteSoundPreset: (id: string) => void;
 }
 
 const VERDICT_LABEL: Record<string, string> = {
@@ -56,6 +94,13 @@ export function MidiPracticeCard({
   calibrationOffsetMs,
   onChangeCalibrationOffset,
   onResetRhythmStats,
+  outputChannel,
+  onChangeOutputChannel,
+  soundPresets,
+  activeSoundPresetId,
+  onSaveSoundPreset,
+  onApplySoundPreset,
+  onDeleteSoundPreset,
 }: MidiPracticeCardProps) {
   const pressedNotes = Object.entries(midi.keyboard.pressedNotes)
     .map(([note, velocity]) => ({ note: Number(note), velocity }))
@@ -73,46 +118,77 @@ export function MidiPracticeCard({
 
   const [chord, setChord] = useState<DetectedChord | null>(null);
   const [soundPanelOpen, setSoundPanelOpen] = useState(false);
-  const [outputChannel, setOutputChannel] = useState<number>(() => {
-    try {
-      const raw = window.localStorage.getItem(OUTPUT_CHANNEL_STORAGE_KEY);
-      const parsed = raw ? Number(raw) : ROLAND_FP30X_DEFAULT_OUTPUT_CHANNEL;
-      return Number.isFinite(parsed) && parsed >= 1 && parsed <= 16
-        ? Math.round(parsed)
-        : ROLAND_FP30X_DEFAULT_OUTPUT_CHANNEL;
-    } catch {
-      return ROLAND_FP30X_DEFAULT_OUTPUT_CHANNEL;
-    }
-  });
-  const [partVolume, setPartVolume] = useState(127);
-  const volumeThrottleRef = useRef<number | null>(null);
-  const pendingVolumeRef = useRef<number>(127);
+  const [favoriteToneIds, setFavoriteToneIds] = useState<string[]>(() =>
+    readStoredFavoriteToneIds()
+  );
+  const [presetDraftName, setPresetDraftName] = useState('');
+  const [ccValues, setCcValues] = useState<CcValuesMap>(createDefaultCcValues);
+  const [tuningHz, setTuningHz] = useState(440);
+  const [transposeSemitones, setTransposeSemitones] = useState(0);
+  const ccTimersRef = useRef<Record<number, number>>({});
+  const ccPendingRef = useRef<Record<number, number>>({});
 
-  const handleChangeOutputChannel = (nextChannel: number) => {
-    const clamped = Math.max(1, Math.min(16, Math.round(nextChannel)));
-    setOutputChannel(clamped);
-    try {
-      window.localStorage.setItem(OUTPUT_CHANNEL_STORAGE_KEY, String(clamped));
-    } catch {
-      // Ignore storage errors.
-    }
+  const handleToggleFavoriteTone = (toneId: string) => {
+    setFavoriteToneIds((prev) => {
+      const next = toggleFavoriteToneId(prev, toneId);
+      writeStoredFavoriteToneIds(next);
+      return next;
+    });
   };
 
-  const handlePartVolumeChange = (nextVal: number) => {
+  const handleApplyPreset = (preset: RolandSoundPreset) => {
+    setCcValues({ ...createDefaultCcValues(), ...preset.ccValues });
+    setTuningHz(preset.tuningHz);
+    setTransposeSemitones(preset.transposeSemitones);
+    onApplySoundPreset(preset);
+  };
+
+  const handleSavePreset = () => {
+    const toneId = midi.activeToneId ?? ROLAND_FP30X_TONES[0].id;
+    const toneName = ROLAND_FP30X_TONES.find((t) => t.id === toneId)?.name ?? 'Ajuste';
+    const finalName = presetDraftName.trim() || toneName;
+    onSaveSoundPreset(finalName, toneId, { ...ccValues }, tuningHz, transposeSemitones);
+    setPresetDraftName('');
+  };
+
+  const handleCcSliderChange = (cc: number, nextVal: number) => {
     const clamped = Math.max(0, Math.min(127, Math.round(nextVal)));
-    setPartVolume(clamped);
-    pendingVolumeRef.current = clamped;
-    if (volumeThrottleRef.current !== null) return;
-    volumeThrottleRef.current = window.setTimeout(() => {
-      volumeThrottleRef.current = null;
-      midi.sendControlChange(7, pendingVolumeRef.current, outputChannel);
+    setCcValues((prev) => ({ ...prev, [cc]: clamped }));
+    ccPendingRef.current[cc] = clamped;
+    if (ccTimersRef.current[cc] !== undefined) return;
+    ccTimersRef.current[cc] = window.setTimeout(() => {
+      delete ccTimersRef.current[cc];
+      midi.sendControlChange(cc, ccPendingRef.current[cc], outputChannel);
     }, 45);
   };
 
+  const handleResetSoundControllers = () => {
+    for (const timerId of Object.values(ccTimersRef.current)) {
+      window.clearTimeout(timerId);
+    }
+    ccTimersRef.current = {};
+    setCcValues(createDefaultCcValues());
+    midi.resetControllers(outputChannel);
+  };
+
+  const handleChangeTuning = (hz: number) => {
+    const preset = FP30X_TUNING_PRESETS.find((p) => p.hz === hz);
+    if (!preset) return;
+    setTuningHz(preset.hz);
+    midi.sendRpn(0x00, 0x01, preset.msb, preset.lsb, outputChannel);
+  };
+
+  const handleChangeTranspose = (semitones: number) => {
+    const clamped = Math.max(-12, Math.min(12, Math.round(semitones)));
+    setTransposeSemitones(clamped);
+    midi.sendRpn(0x00, 0x02, 64 + clamped, undefined, outputChannel);
+  };
+
   useEffect(() => {
+    const timers = ccTimersRef.current;
     return () => {
-      if (volumeThrottleRef.current !== null) {
-        window.clearTimeout(volumeThrottleRef.current);
+      for (const timerId of Object.values(timers)) {
+        window.clearTimeout(timerId);
       }
     };
   }, []);
@@ -474,7 +550,7 @@ export function MidiPracticeCard({
                       <select
                         aria-label="Canal de salida MIDI"
                         value={outputChannel}
-                        onChange={(e) => handleChangeOutputChannel(Number(e.target.value))}
+                        onChange={(e) => onChangeOutputChannel(Number(e.target.value))}
                         className="min-h-8 rounded-xl border border-stone-700/80 bg-stone-900/90 px-2 py-1 text-[11px] text-stone-100 focus:border-amber-400/50 focus:outline-none"
                       >
                         {Array.from({ length: 16 }, (_, idx) => idx + 1).map((ch) => (
@@ -485,57 +561,243 @@ export function MidiPracticeCard({
                       </select>
                     </div>
 
-                    <div className="flex flex-wrap gap-1.5">
-                      {ROLAND_FP30X_TONES.map((tone) => {
-                        const isActive = midi.activeToneId === tone.id;
-                        return (
-                          <Button
-                            key={tone.id}
-                            onClick={() =>
-                              midi.sendTone(tone.msb, tone.lsb, tone.pc, outputChannel)
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-1.5">
+                        <select
+                          aria-label="Seleccionar tono Roland FP-30X"
+                          value={midi.activeToneId ?? ''}
+                          onChange={(e) => {
+                            const found = ROLAND_FP30X_TONES.find((t) => t.id === e.target.value);
+                            if (found) {
+                              midi.sendTone(found.msb, found.lsb, found.pc, outputChannel);
                             }
-                            aria-pressed={isActive}
-                            aria-label={`Seleccionar sonido ${tone.name}`}
-                            className={cn(
-                              'rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60',
-                              isActive
-                                ? 'border-amber-400/50 bg-amber-400/20 text-amber-200'
-                                : 'border-stone-700/80 bg-stone-900/80 text-stone-300 hover:border-amber-400/35 hover:text-amber-200'
-                            )}
-                          >
-                            {tone.name}
-                          </Button>
+                          }}
+                          className="min-h-9 flex-1 min-w-0 rounded-xl border border-stone-700/80 bg-stone-900/90 px-3 py-1.5 text-xs text-stone-100 focus:border-amber-400/50 focus:outline-none"
+                        >
+                          <option value="" disabled>
+                            Elegir sonido (56 tonos oficiales)...
+                          </option>
+                          {favoriteToneIds.length > 0 && (
+                            <optgroup label="★ Favoritos">
+                              {favoriteToneIds.map((favId) => {
+                                const tone = ROLAND_FP30X_TONES.find((t) => t.id === favId);
+                                if (!tone) return null;
+                                return (
+                                  <option key={`fav-${tone.id}`} value={tone.id}>
+                                    ★ {tone.name}
+                                  </option>
+                                );
+                              })}
+                            </optgroup>
+                          )}
+                          {TONE_CATEGORIES.map((category) => (
+                            <optgroup key={category} label={category}>
+                              {ROLAND_FP30X_TONES.filter((t) => t.category === category).map((tone) => (
+                                <option key={tone.id} value={tone.id}>
+                                  {tone.name}
+                                </option>
+                              ))}
+                            </optgroup>
+                          ))}
+                        </select>
+
+                        <Button
+                          onClick={() => {
+                            if (midi.activeToneId) {
+                              handleToggleFavoriteTone(midi.activeToneId);
+                            }
+                          }}
+                          disabled={!midi.activeToneId}
+                          aria-pressed={
+                            midi.activeToneId ? favoriteToneIds.includes(midi.activeToneId) : false
+                          }
+                          aria-label="Marcar o desmarcar tono favorito"
+                          title="Agregar o quitar de favoritos"
+                          className={cn(
+                            'inline-flex min-h-9 min-w-9 items-center justify-center rounded-xl border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 disabled:opacity-40',
+                            midi.activeToneId && favoriteToneIds.includes(midi.activeToneId)
+                              ? 'border-amber-400/50 bg-amber-400/20 text-amber-300'
+                              : 'border-stone-700/80 bg-stone-900/80 text-stone-400 hover:border-amber-400/35 hover:text-amber-200'
+                          )}
+                        >
+                          <Star
+                            className="w-3.5 h-3.5"
+                            fill={
+                              midi.activeToneId && favoriteToneIds.includes(midi.activeToneId)
+                                ? 'currentColor'
+                                : 'none'
+                            }
+                            aria-hidden="true"
+                          />
+                        </Button>
+                      </div>
+
+                      {favoriteToneIds.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {favoriteToneIds.map((toneId) => {
+                            const tone = ROLAND_FP30X_TONES.find((t) => t.id === toneId);
+                            if (!tone) return null;
+                            const isActive = midi.activeToneId === tone.id;
+                            return (
+                              <Button
+                                key={tone.id}
+                                onClick={() =>
+                                  midi.sendTone(tone.msb, tone.lsb, tone.pc, outputChannel)
+                                }
+                                aria-pressed={isActive}
+                                aria-label={`Seleccionar sonido favorito ${tone.name}`}
+                                className={cn(
+                                  'rounded-xl border px-2.5 py-1 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60',
+                                  isActive
+                                    ? 'border-amber-400/50 bg-amber-400/20 text-amber-200'
+                                    : 'border-stone-700/80 bg-stone-900/80 text-stone-300 hover:border-amber-400/35 hover:text-amber-200'
+                                )}
+                              >
+                                {tone.name}
+                              </Button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5 pt-1 border-t border-stone-800/60">
+                      {CC_SLIDER_CONFIG.map((item) => {
+                        const value = ccValues[item.cc] ?? item.defaultValue;
+                        const displayValue = item.relative
+                          ? `${value - 64 > 0 ? `+${value - 64}` : value - 64}`
+                          : `${Math.round((value / 127) * 100)}%`;
+                        return (
+                          <div key={item.cc} className="space-y-1">
+                            <div className="flex items-center justify-between text-[10px] text-stone-400">
+                              <span className="truncate">{item.label}</span>
+                              <span className="text-stone-200 tabular-nums shrink-0 ml-1">
+                                {displayValue}
+                              </span>
+                            </div>
+                            <Slider
+                              min={0}
+                              max={127}
+                              step={1}
+                              value={value}
+                              onValueChange={(next) => {
+                                const val = Array.isArray(next) ? next[0] : next;
+                                handleCcSliderChange(item.cc, val);
+                              }}
+                            >
+                              <SliderControl className="relative flex h-5 w-full touch-none items-center select-none">
+                                <SliderTrack className="relative h-1.5 w-full rounded-full bg-stone-800">
+                                  <SliderIndicator className="h-full rounded-full bg-amber-400" />
+                                  <SliderThumb
+                                    aria-label={item.label}
+                                    className="block h-3.5 w-3.5 -translate-x-1/2 rounded-full border-2 border-amber-300 bg-stone-950 shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+                                  />
+                                </SliderTrack>
+                              </SliderControl>
+                            </Slider>
+                          </div>
                         );
                       })}
                     </div>
 
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between text-[11px] text-stone-400">
-                        <span>Volumen de parte (CC#7)</span>
-                        <span className="text-stone-200 tabular-nums">
-                          {Math.round((partVolume / 127) * 100)}%
-                        </span>
-                      </div>
-                      <Slider
-                        min={0}
-                        max={127}
-                        step={1}
-                        value={partVolume}
-                        onValueChange={(next) => {
-                          const val = Array.isArray(next) ? next[0] : next;
-                          handlePartVolumeChange(val);
-                        }}
+                    <div className="grid grid-cols-2 gap-2 pt-1 border-t border-stone-800/60">
+                      <label className="space-y-1 text-[10px] text-stone-400">
+                        <span>Afinación (RPN #1)</span>
+                        <select
+                          aria-label="Afinación en Hz"
+                          value={tuningHz}
+                          onChange={(e) => handleChangeTuning(Number(e.target.value))}
+                          className="min-h-8 w-full rounded-xl border border-stone-700/80 bg-stone-900/90 px-2 py-1 text-[11px] text-stone-100 focus:border-amber-400/50 focus:outline-none"
+                        >
+                          {FP30X_TUNING_PRESETS.map((preset) => (
+                            <option key={preset.hz} value={preset.hz}>
+                              {preset.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <label className="space-y-1 text-[10px] text-stone-400">
+                        <span>Transposición (RPN #2)</span>
+                        <select
+                          aria-label="Transposición en semitonos"
+                          value={transposeSemitones}
+                          onChange={(e) => handleChangeTranspose(Number(e.target.value))}
+                          className="min-h-8 w-full rounded-xl border border-stone-700/80 bg-stone-900/90 px-2 py-1 text-[11px] text-stone-100 focus:border-amber-400/50 focus:outline-none"
+                        >
+                          {Array.from({ length: 25 }, (_, idx) => idx - 12).map((st) => (
+                            <option key={st} value={st}>
+                              {st === 0 ? '0 st (Original)' : `${st > 0 ? `+${st}` : st} st`}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+
+                    <div className="flex justify-end">
+                      <Button
+                        onClick={handleResetSoundControllers}
+                        aria-label="Restaurar controladores MIDI"
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-stone-700/80 bg-stone-900/80 px-3 py-1.5 text-[11px] font-medium text-stone-300 hover:border-amber-400/35 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
                       >
-                        <SliderControl className="relative flex h-6 w-full touch-none items-center select-none">
-                          <SliderTrack className="relative h-1.5 w-full rounded-full bg-stone-800">
-                            <SliderIndicator className="h-full rounded-full bg-amber-400" />
-                            <SliderThumb
-                              aria-label="Volumen de parte del piano"
-                              className="block h-4 w-4 -translate-x-1/2 rounded-full border-2 border-amber-300 bg-stone-950 shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
-                            />
-                          </SliderTrack>
-                        </SliderControl>
-                      </Slider>
+                        <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                        Restaurar efectos
+                      </Button>
+                    </div>
+
+                    <div className="space-y-2 pt-2 border-t border-stone-800/60">
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={presetDraftName}
+                          onChange={(e) => setPresetDraftName(e.target.value)}
+                          placeholder="Nombre del preset (ej. Jazz cálido)"
+                          aria-label="Nombre del preset de sonido MIDI"
+                          className="min-h-8 flex-1 min-w-0 rounded-xl border border-stone-700/80 bg-stone-900/90 px-2.5 py-1 text-[11px] text-stone-100 placeholder:text-stone-500 focus:border-amber-400/50 focus:outline-none"
+                        />
+                        <Button
+                          onClick={handleSavePreset}
+                          aria-label="Guardar preset de sonido MIDI"
+                          className="inline-flex min-h-8 items-center gap-1 rounded-xl border border-amber-400/35 bg-amber-400/15 px-2.5 py-1 text-[11px] font-medium text-amber-200 hover:bg-amber-400/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+                        >
+                          <BookmarkPlus className="w-3.5 h-3.5" aria-hidden="true" />
+                          Guardar
+                        </Button>
+                      </div>
+
+                      {soundPresets.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {soundPresets.map((preset) => {
+                            const isActive = activeSoundPresetId === preset.id;
+                            return (
+                              <div
+                                key={preset.id}
+                                className={cn(
+                                  'inline-flex items-center rounded-xl border text-[11px] transition-colors',
+                                  isActive
+                                    ? 'border-amber-400/50 bg-amber-400/20 text-amber-200'
+                                    : 'border-stone-700/80 bg-stone-900/80 text-stone-300'
+                                )}
+                              >
+                                <Button
+                                  onClick={() => handleApplyPreset(preset)}
+                                  aria-label={`Aplicar preset de sonido ${preset.name}`}
+                                  className="px-2.5 py-1 font-medium hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 rounded-l-xl"
+                                >
+                                  {preset.name}
+                                </Button>
+                                <Button
+                                  onClick={() => onDeleteSoundPreset(preset.id)}
+                                  aria-label={`Eliminar preset de sonido ${preset.name}`}
+                                  className="px-1.5 py-1 text-stone-500 hover:text-red-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 rounded-r-xl"
+                                >
+                                  <Trash2 className="w-3 h-3" aria-hidden="true" />
+                                </Button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   </div>
                 )}

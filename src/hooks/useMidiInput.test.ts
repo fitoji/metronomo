@@ -146,12 +146,12 @@ describe('useMidiInput', () => {
     expect(result.current.selectedOutputId).toBe('out-fp');
 
     act(() => {
-      expect(result.current.sendTone(0, 71, 5, 4)).toBe(true);
+      expect(result.current.sendTone(8, 71, 5, 4)).toBe(true);
     });
-    expect(sendSpy).toHaveBeenNthCalledWith(1, [0xb3, 0, 0]);
+    expect(sendSpy).toHaveBeenNthCalledWith(1, [0xb3, 0, 8]);
     expect(sendSpy).toHaveBeenNthCalledWith(2, [0xb3, 32, 71]);
     expect(sendSpy).toHaveBeenNthCalledWith(3, [0xc3, 4]);
-    expect(result.current.activeToneId).toBe('fp30x-e-piano-1');
+    expect(result.current.activeToneId).toBe('fp30x-1976-suitcase');
 
     act(() => {
       expect(result.current.sendControlChange(7, 80, 4)).toBe(true);
@@ -162,6 +162,6 @@ describe('useMidiInput', () => {
       portIn.emit([0xb0, 32, 68], 700);
       portIn.emit([0xc0, 0], 701);
     });
-    expect(result.current.activeToneId).toBe('fp30x-grand-piano-1');
+    expect(result.current.activeToneId).toBe('fp30x-concert-piano');
   });
 });

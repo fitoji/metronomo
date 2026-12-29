@@ -31,3 +31,39 @@ export function buildControlChange(
   const ch = clampMidiChannel0(channel1Based);
   return [0xb0 | ch, clampMidiData(cc), clampMidiData(value)];
 }
+
+export function buildResetAllControllers(channel1Based: number): number[] {
+  return buildControlChange(channel1Based, 121, 0);
+}
+
+export function buildAllSoundsOff(channel1Based: number): number[] {
+  return buildControlChange(channel1Based, 120, 0);
+}
+
+export function buildRpnFrames(
+  channel1Based: number,
+  rpnMsb: number,
+  rpnLsb: number,
+  dataMsb: number,
+  dataLsb?: number
+): number[][] {
+  const ch = clampMidiChannel0(channel1Based);
+  const frames: number[][] = [
+    [0xb0 | ch, 101, clampMidiData(rpnMsb)],
+    [0xb0 | ch, 100, clampMidiData(rpnLsb)],
+    [0xb0 | ch, 6, clampMidiData(dataMsb)],
+  ];
+  if (dataLsb !== undefined) {
+    frames.push([0xb0 | ch, 38, clampMidiData(dataLsb)]);
+  }
+  frames.push([0xb0 | ch, 101, 0x7f], [0xb0 | ch, 100, 0x7f]);
+  return frames;
+}
+
+export function buildCoarseTransposeFrames(
+  channel1Based: number,
+  semitones: number
+): number[][] {
+  const clampedSemitones = Math.max(-24, Math.min(24, Math.round(semitones)));
+  return buildRpnFrames(channel1Based, 0x00, 0x02, 64 + clampedSemitones);
+}

@@ -22,7 +22,6 @@ import ParticleRays from '@/components/ParticleRays';
 import { TempoPresets } from '@/components/TempoPresets';
 import { ShortcutsPopover } from '@/components/ShortcutsPopover';
 import { RepertoireCard } from '@/components/RepertoireCard';
-import { MidiPracticeCard } from '@/components/MidiPracticeCard';
 import {
   BeatIndicators,
   defaultAccentsForSignature,
@@ -42,6 +41,9 @@ const PracticeStatsCard = lazy(() =>
 );
 const SettingsDialog = lazy(() =>
   import('@/components/SettingsDialog').then((m) => ({ default: m.SettingsDialog }))
+);
+const MidiPracticeCard = lazy(() =>
+  import('@/components/MidiPracticeCard').then((m) => ({ default: m.MidiPracticeCard }))
 );
 import { useCardLayout } from '@/hooks/useCardLayout';
 import { useMetronome, type BeatEvent } from '@/hooks/useMetronome';
@@ -73,6 +75,14 @@ import {
   type MidiStatsSummary,
   type PracticeStatsSummary,
 } from '@/lib/practiceStats';
+import {
+  FP30X_TUNING_PRESETS,
+  readStoredSoundPresets,
+  ROLAND_FP30X_DEFAULT_OUTPUT_CHANNEL,
+  ROLAND_FP30X_TONES,
+  writeStoredSoundPresets,
+  type RolandSoundPreset,
+} from '@/lib/rolandFp30x';
 import {
   evaluateNoteOnset,
   shouldClusterOnset,
@@ -123,6 +133,7 @@ const MINIMIZED_CARDS_STORAGE_KEY = 'metronomo:minimized-cards:v1';
 const PRESETS_MINIMIZED_STORAGE_KEY = 'metronomo:presets-minimized:v1';
 const CARD_GAP_STORAGE_KEY = 'metronomo:card-gap:v1';
 const MIDI_CALIBRATION_STORAGE_KEY = 'metronomo:midi-calibration-ms:v1';
+const MIDI_OUTPUT_CHANNEL_STORAGE_KEY = 'metronomo:midi-output-channel:v1';
 
 function readStoredCardGap(): number {
   try {
@@ -867,6 +878,91 @@ function App() {
     },
   });
   const [midiCardVisible, setMidiCardVisible] = useState(false);
+  const [midiOutputChannel, setMidiOutputChannel] = useState<number>(() => {
+    try {
+      const raw = window.localStorage.getItem(MIDI_OUTPUT_CHANNEL_STORAGE_KEY);
+      const parsed = raw ? Number(raw) : ROLAND_FP30X_DEFAULT_OUTPUT_CHANNEL;
+      return Number.isFinite(parsed) && parsed >= 1 && parsed <= 16
+        ? Math.round(parsed)
+        : ROLAND_FP30X_DEFAULT_OUTPUT_CHANNEL;
+    } catch {
+      return ROLAND_FP30X_DEFAULT_OUTPUT_CHANNEL;
+    }
+  });
+  const [soundPresets, setSoundPresets] = useState<RolandSoundPreset[]>(() =>
+    readStoredSoundPresets()
+  );
+  const [activeSoundPresetId, setActiveSoundPresetId] = useState<string | null>(null);
+
+  const handleChangeMidiOutputChannel = useCallback((nextChannel: number) => {
+    const clamped = Math.max(1, Math.min(16, Math.round(nextChannel)));
+    setMidiOutputChannel(clamped);
+    try {
+      window.localStorage.setItem(MIDI_OUTPUT_CHANNEL_STORAGE_KEY, String(clamped));
+    } catch {
+      // Ignore storage errors.
+    }
+  }, []);
+
+  const handleSaveSoundPreset = useCallback(
+    (
+      name: string,
+      toneId: string,
+      ccValues: Record<number, number>,
+      tuningHz: number,
+      transposeSemitones: number
+    ) => {
+      const next: RolandSoundPreset = {
+        id: `midi-preset-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name,
+        toneId,
+        ccValues,
+        tuningHz,
+        transposeSemitones,
+      };
+      setSoundPresets((prev) => {
+        const updated = [next, ...prev];
+        writeStoredSoundPresets(updated);
+        return updated;
+      });
+      setActiveSoundPresetId(next.id);
+    },
+    []
+  );
+
+  const handleApplySoundPreset = useCallback(
+    (preset: RolandSoundPreset) => {
+      const tone = ROLAND_FP30X_TONES.find((t) => t.id === preset.toneId);
+      if (tone) {
+        midi.sendTone(tone.msb, tone.lsb, tone.pc, midiOutputChannel);
+      }
+      for (const [cc, val] of Object.entries(preset.ccValues)) {
+        midi.sendControlChange(Number(cc), val, midiOutputChannel);
+      }
+      const tuning = FP30X_TUNING_PRESETS.find((p) => p.hz === preset.tuningHz);
+      if (tuning) {
+        midi.sendRpn(0x00, 0x01, tuning.msb, tuning.lsb, midiOutputChannel);
+      }
+      midi.sendRpn(
+        0x00,
+        0x02,
+        64 + Math.max(-12, Math.min(12, Math.round(preset.transposeSemitones))),
+        undefined,
+        midiOutputChannel
+      );
+      setActiveSoundPresetId(preset.id);
+    },
+    [midi, midiOutputChannel]
+  );
+
+  const handleDeleteSoundPreset = useCallback((id: string) => {
+    setSoundPresets((prev) => {
+      const updated = prev.filter((p) => p.id !== id);
+      writeStoredSoundPresets(updated);
+      return updated;
+    });
+    setActiveSoundPresetId((prev) => (prev === id ? null : prev));
+  }, []);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 8 } }),
@@ -962,10 +1058,23 @@ function App() {
         bpm,
         timeSignature,
         done: false,
+        ...(midi.status === 'connected' && activeSoundPresetId
+          ? { midiSoundPresetId: activeSoundPresetId }
+          : midi.status === 'connected' && midi.activeToneId
+            ? { midiToneId: midi.activeToneId }
+            : {}),
       };
       updateActiveListItems((items) => [nextItem, ...items]);
     },
-    [bpm, practice.studyTopic, timeSignature, updateActiveListItems]
+    [
+      activeSoundPresetId,
+      bpm,
+      midi.activeToneId,
+      midi.status,
+      practice.studyTopic,
+      timeSignature,
+      updateActiveListItems,
+    ]
   );
 
   const handleSelectRepertoirePreset = useCallback(
@@ -976,8 +1085,32 @@ function App() {
       setBeatAccents(defaultAccentsForSignature(preset.timeSignature));
       setActiveBeat(-1);
       practice.setStudyTopic(preset.topic);
+      if (midi.status === 'connected') {
+        if (preset.midiSoundPresetId) {
+          const foundPreset = soundPresets.find((p) => p.id === preset.midiSoundPresetId);
+          if (foundPreset) {
+            handleApplySoundPreset(foundPreset);
+            return;
+          }
+        }
+        if (preset.midiToneId) {
+          const tone = ROLAND_FP30X_TONES.find((t) => t.id === preset.midiToneId);
+          if (tone) {
+            midi.sendTone(tone.msb, tone.lsb, tone.pc, midiOutputChannel);
+          }
+        }
+      }
     },
-    [changeBpm, changeTimeSignature, isPlaying, practice]
+    [
+      changeBpm,
+      changeTimeSignature,
+      handleApplySoundPreset,
+      isPlaying,
+      midi,
+      midiOutputChannel,
+      practice,
+      soundPresets,
+    ]
   );
 
   const handleTogglePresetDone = useCallback(
@@ -1863,17 +1996,26 @@ function App() {
               </BorderGlow>
             }
           >
-            <MidiPracticeCard
-              midi={midi}
-              isMetronomePlaying={isPlaying}
-              rhythmStats={rhythmStats}
-              lastEvaluation={lastRhythmEval}
-              gridMode={rhythmGridMode}
-              onChangeGridMode={setRhythmGridMode}
-              calibrationOffsetMs={midiCalibrationOffsetMs}
-              onChangeCalibrationOffset={handleChangeMidiCalibration}
-              onResetRhythmStats={handleResetRhythmStats}
-            />
+            <Suspense fallback={null}>
+              <MidiPracticeCard
+                midi={midi}
+                isMetronomePlaying={isPlaying}
+                rhythmStats={rhythmStats}
+                lastEvaluation={lastRhythmEval}
+                gridMode={rhythmGridMode}
+                onChangeGridMode={setRhythmGridMode}
+                calibrationOffsetMs={midiCalibrationOffsetMs}
+                onChangeCalibrationOffset={handleChangeMidiCalibration}
+                onResetRhythmStats={handleResetRhythmStats}
+                outputChannel={midiOutputChannel}
+                onChangeOutputChannel={handleChangeMidiOutputChannel}
+                soundPresets={soundPresets}
+                activeSoundPresetId={activeSoundPresetId}
+                onSaveSoundPreset={handleSaveSoundPreset}
+                onApplySoundPreset={handleApplySoundPreset}
+                onDeleteSoundPreset={handleDeleteSoundPreset}
+              />
+            </Suspense>
           </DraggableCard>
         )}
       </DndContext>

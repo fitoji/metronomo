@@ -9,6 +9,8 @@ import {
 import {
   buildBankSelectAndProgramChange,
   buildControlChange,
+  buildResetAllControllers,
+  buildRpnFrames,
 } from '@/lib/midiOut';
 import {
   findMatchingRolandTone,
@@ -50,6 +52,14 @@ export interface UseMidiInputResult {
   selectOutput: (id: string) => void;
   sendTone: (msb: number, lsb: number, pc: number, channel1Based?: number) => boolean;
   sendControlChange: (cc: number, value: number, channel1Based?: number) => boolean;
+  sendRpn: (
+    rpnMsb: number,
+    rpnLsb: number,
+    dataMsb: number,
+    dataLsb?: number,
+    channel1Based?: number
+  ) => boolean;
+  resetControllers: (channel1Based?: number) => boolean;
   panic: () => void;
 }
 
@@ -250,6 +260,47 @@ export function useMidiInput(
     [selectedOutputId, status]
   );
 
+  const sendRpn = useCallback(
+    (
+      rpnMsb: number,
+      rpnLsb: number,
+      dataMsb: number,
+      dataLsb?: number,
+      channel1Based = ROLAND_FP30X_DEFAULT_OUTPUT_CHANNEL
+    ): boolean => {
+      const access = accessRef.current;
+      if (!access || status !== 'connected' || !selectedOutputId) return false;
+      const port = access.outputs?.get(selectedOutputId);
+      if (!port) return false;
+      try {
+        const frames = buildRpnFrames(channel1Based, rpnMsb, rpnLsb, dataMsb, dataLsb);
+        for (const frame of frames) {
+          port.send(frame);
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [selectedOutputId, status]
+  );
+
+  const resetControllers = useCallback(
+    (channel1Based = ROLAND_FP30X_DEFAULT_OUTPUT_CHANNEL): boolean => {
+      const access = accessRef.current;
+      if (!access || status !== 'connected' || !selectedOutputId) return false;
+      const port = access.outputs?.get(selectedOutputId);
+      if (!port) return false;
+      try {
+        port.send(buildResetAllControllers(channel1Based));
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [selectedOutputId, status]
+  );
+
   const panic = useCallback(() => {
     setKeyboard(createEmptyMidiKeyboardState());
   }, []);
@@ -317,6 +368,8 @@ export function useMidiInput(
     selectOutput,
     sendTone,
     sendControlChange,
+    sendRpn,
+    resetControllers,
     panic,
   };
 }
