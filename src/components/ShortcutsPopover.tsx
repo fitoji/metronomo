@@ -14,9 +14,16 @@ const SHORTCUTS = [
   { keys: ['←', '→'], action: 'Bajar / subir tempo (detenido)' },
   { keys: ['T'], action: 'Tap tempo' },
   { keys: ['M'], action: 'Silenciar / activar sonido' },
+  { keys: ['L'], action: 'Alternar Modo Estudio / Libre' },
+  { keys: ['F'], action: 'Pantalla completa (desktop)' },
+  { keys: ['Esc'], action: 'Cerrar sonido FP-30X / salir de fullscreen' },
 ] as const;
 
-export function ShortcutsPopover() {
+export interface ShortcutsPopoverProps {
+  side?: 'top' | 'bottom';
+}
+
+export function ShortcutsPopover({ side = 'top' }: ShortcutsPopoverProps) {
   return (
     <Popover>
       <Magnet padding={56} magnetStrength={3} tilt={11} scale={1.06}>
@@ -30,10 +37,10 @@ export function ShortcutsPopover() {
       </Magnet>
 
       <PopoverContent
-        side="top"
+        side={side}
         align="end"
         sideOffset={10}
-        className="z-50 w-72 rounded-2xl border border-amber-200/15 bg-[#191613] p-5 text-stone-100 shadow-2xl focus-visible:outline-none"
+        className="z-50 w-80 rounded-2xl border border-amber-200/15 bg-[#191613] p-5 text-stone-100 shadow-2xl focus-visible:outline-none"
       >
         <div className="flex items-start justify-between gap-3 mb-3">
           <div>

@@ -1,0 +1,60 @@
+import { beforeEach, describe, expect, test } from 'vitest';
+import {
+  matchStudioPreset,
+  normalizeStudioPanels,
+  readStoredPianoCollapsed,
+  readStoredPianoDockSize,
+  readStoredStudioPanels,
+  readStoredStudioPreset,
+  readStoredWorkspaceMode,
+  writeStoredPianoCollapsed,
+  writeStoredPianoDockSize,
+  writeStoredStudioPanels,
+  writeStoredStudioPreset,
+  writeStoredWorkspaceMode,
+} from '@/lib/workspace';
+
+describe('workspace helpers', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  test('normalizeStudioPanels preserves fixed order, deduplicates, and falls back to metronome', () => {
+    expect(normalizeStudioPanels(['sync', 'metronome', 'sync'])).toEqual([
+      'metronome',
+      'sync',
+    ]);
+    expect(normalizeStudioPanels([])).toEqual(['metronome']);
+  });
+
+  test('matchStudioPreset detects focus, session, piano, and custom combinations', () => {
+    expect(matchStudioPreset(['metronome'])).toBe('focus');
+    expect(matchStudioPreset(['repertoire', 'metronome', 'pomodoro'])).toBe('session');
+    expect(matchStudioPreset(['sync', 'metronome'])).toBe('piano');
+    expect(matchStudioPreset(['metronome', 'pomodoro'])).toBeNull();
+  });
+
+  test('defaults to free mode and persists studio preferences in localStorage', () => {
+    expect(readStoredWorkspaceMode()).toBe('free');
+    writeStoredWorkspaceMode('studio');
+    expect(readStoredWorkspaceMode()).toBe('studio');
+
+    expect(readStoredStudioPanels()).toEqual(['metronome', 'pomodoro', 'repertoire']);
+    writeStoredStudioPanels(['sync', 'metronome']);
+    expect(readStoredStudioPanels()).toEqual(['metronome', 'sync']);
+
+    expect(readStoredStudioPreset()).toBe('session');
+    writeStoredStudioPreset('piano');
+    expect(readStoredStudioPreset()).toBe('piano');
+    writeStoredStudioPreset(null);
+    expect(readStoredStudioPreset()).toBe('session');
+
+    expect(readStoredPianoCollapsed()).toBe(false);
+    writeStoredPianoCollapsed(true);
+    expect(readStoredPianoCollapsed()).toBe(true);
+
+    expect(readStoredPianoDockSize()).toBe('md');
+    writeStoredPianoDockSize('lg');
+    expect(readStoredPianoDockSize()).toBe('lg');
+  });
+});

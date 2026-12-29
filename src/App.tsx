@@ -984,6 +984,31 @@ function App() {
     return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
   }, []);
 
+  useEffect(() => {
+    const onWorkspaceKeyDown = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) {
+        return;
+      }
+
+      if ((event.key === 'l' || event.key === 'L') && layout.isDesktop) {
+        event.preventDefault();
+        setWorkspaceMode((prev) => {
+          const next: WorkspaceMode = prev === 'studio' ? 'free' : 'studio';
+          writeStoredWorkspaceMode(next);
+          return next;
+        });
+      } else if ((event.key === 'f' || event.key === 'F') && fullscreenSupported) {
+        event.preventDefault();
+        handleToggleFullscreen();
+      }
+    };
+
+    window.addEventListener('keydown', onWorkspaceKeyDown);
+    return () => window.removeEventListener('keydown', onWorkspaceKeyDown);
+  }, [fullscreenSupported, handleToggleFullscreen, layout.isDesktop]);
+
   const handleChangeParticlesMode = useCallback((mode: ParticlesMode) => {
     setParticlesMode(mode);
     writeStoredParticlesMode(mode);
@@ -1448,7 +1473,7 @@ function App() {
             fullscreenSupported,
             isFullscreen,
             onToggleFullscreen: handleToggleFullscreen,
-            shortcutsSlot: <ShortcutsPopover />,
+            shortcutsSlot: <ShortcutsPopover side="bottom" />,
             settingsSlot: (
               <SettingsDialog
                 activeUser={activeUser}
