@@ -11,14 +11,14 @@ describe('useMidiRhythmEval', () => {
     const { result } = renderHook(() => useMidiRhythmEval());
 
     act(() => {
-      result.current.handleChangeMidiCalibration(350);
+      result.current.handleChangeMidiCalibration(650);
     });
-    expect(result.current.midiCalibrationOffsetMs).toBe(250);
+    expect(result.current.midiCalibrationOffsetMs).toBe(500);
 
     act(() => {
       result.current.handleChangeMidiCalibration(-340);
     });
-    expect(result.current.midiCalibrationOffsetMs).toBe(-250);
+    expect(result.current.midiCalibrationOffsetMs).toBe(-200);
   });
 
   it('evaluates note onsets against pushed beat targets and resets cleanly', () => {

@@ -1,13 +1,20 @@
-export const MIDI_CALIBRATION_MIN_MS = -250;
-export const MIDI_CALIBRATION_MAX_MS = 250;
+export const MIDI_CALIBRATION_MIN_MS = -200;
+export const MIDI_CALIBRATION_MAX_MS = 500;
 
-export const CALIBRATION_PING_INTERVAL_MS = 600;
-export const CALIBRATION_COUNT_IN_PINGS = 2;
+export const CALIBRATION_PING_INTERVAL_MS = 1000;
+export const CALIBRATION_COUNT_IN_PINGS = 3;
 export const CALIBRATION_MEASURE_PINGS = 4;
 export const CALIBRATION_TOTAL_PINGS =
   CALIBRATION_COUNT_IN_PINGS + CALIBRATION_MEASURE_PINGS;
-export const CALIBRATION_MAX_MATCH_WINDOW_MS = 280;
+export const CALIBRATION_MIN_DELTA_MS = -180;
+export const CALIBRATION_MAX_DELTA_MS = 650;
 export const CALIBRATION_MIN_SAMPLES = 2;
+
+export const ACOUSTIC_PING_INTERVAL_MS = 850;
+export const ACOUSTIC_PING_COUNT = 3;
+export const ACOUSTIC_MIN_DETECT_MS = 6;
+export const ACOUSTIC_MAX_DETECT_MS = 680;
+export const DEFAULT_MIC_LATENCY_ESTIMATE_MS = 16;
 
 export function clampCalibrationOffsetMs(offsetMs: number): number {
   if (!Number.isFinite(offsetMs)) return 0;
@@ -25,22 +32,24 @@ export interface MatchedPingDelta {
 export function matchPingDelta(
   hitTimeMs: number,
   pingTimesMs: readonly number[],
-  maxWindowMs = CALIBRATION_MAX_MATCH_WINDOW_MS
+  minDeltaMs = CALIBRATION_MIN_DELTA_MS,
+  maxDeltaMs = CALIBRATION_MAX_DELTA_MS
 ): MatchedPingDelta | null {
   if (pingTimesMs.length === 0) return null;
 
-  let bestIndex = 0;
-  let bestDelta = hitTimeMs - pingTimesMs[0];
+  let bestIndex = -1;
+  let bestDelta = 0;
 
-  for (let i = 1; i < pingTimesMs.length; i += 1) {
+  for (let i = 0; i < pingTimesMs.length; i += 1) {
     const delta = hitTimeMs - pingTimesMs[i];
-    if (Math.abs(delta) < Math.abs(bestDelta)) {
+    if (delta < minDeltaMs || delta > maxDeltaMs) continue;
+    if (bestIndex === -1 || Math.abs(delta) < Math.abs(bestDelta)) {
       bestIndex = i;
       bestDelta = delta;
     }
   }
 
-  if (Math.abs(bestDelta) > maxWindowMs) return null;
+  if (bestIndex === -1) return null;
 
   return {
     pingIndex: bestIndex,
@@ -55,9 +64,10 @@ export interface CalibrationResult {
 }
 
 export function computeCalibrationResult(
-  deltasMs: readonly number[]
+  deltasMs: readonly number[],
+  minSamples = CALIBRATION_MIN_SAMPLES
 ): CalibrationResult | null {
-  if (deltasMs.length < CALIBRATION_MIN_SAMPLES) return null;
+  if (deltasMs.length < minSamples) return null;
 
   const sorted = [...deltasMs].sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
@@ -75,4 +85,32 @@ export function computeCalibrationResult(
     spreadMs: Math.round(avgDeviation),
     sampleCount: sorted.length,
   };
+}
+
+export function computePeakAmplitude(
+  samples: Float32Array | readonly number[]
+): number {
+  let peak = 0;
+  for (let i = 0; i < samples.length; i += 1) {
+    const abs = Math.abs(samples[i]);
+    if (abs > peak) peak = abs;
+  }
+  return peak;
+}
+
+export function computeAcousticThreshold(noisePeak: number): number {
+  const safeNoise = Number.isFinite(noisePeak) && noisePeak >= 0 ? noisePeak : 0;
+  return Math.max(0.012, Math.min(0.35, safeNoise * 5));
+}
+
+export function findBufferOnsetSampleIndex(
+  samples: Float32Array | readonly number[],
+  threshold: number
+): number {
+  for (let i = 0; i < samples.length; i += 1) {
+    if (Math.abs(samples[i]) >= threshold) {
+      return i;
+    }
+  }
+  return -1;
 }

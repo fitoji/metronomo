@@ -296,8 +296,32 @@ function App() {
     },
   });
 
+  const hasActiveMidiInput =
+    midi.status === 'connected' &&
+    midi.selectedInputId !== null &&
+    midi.inputs.some(
+      (device) => device.id === midi.selectedInputId && device.state === 'connected'
+    );
+
+  const hasActiveMidiOutput =
+    midi.status === 'connected' &&
+    midi.selectedOutputId !== null &&
+    midi.outputs.some(
+      (device) => device.id === midi.selectedOutputId && device.state === 'connected'
+    );
+
   const calibration = useMidiLatencyCalibration({
-    midiConnected: midi.status === 'connected',
+    hasActiveMidiInput,
+    onEnsureMidiConnected: async () => {
+      if (midi.status === 'connected') return hasActiveMidiInput;
+      if (!midi.isSupported) return false;
+      const connected = await midi.connect();
+      return Boolean(connected);
+    },
+    sendMidiNotePing:
+      hasActiveMidiOutput && midi.sendNotePing
+        ? () => midi.sendNotePing?.(96, 100, 85, 1) ?? false
+        : undefined,
     onBeforeStart: () => {
       if (playingRef.current) {
         handlePlayStop();

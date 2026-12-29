@@ -67,3 +67,17 @@ export function buildCoarseTransposeFrames(
   const clampedSemitones = Math.max(-24, Math.min(24, Math.round(semitones)));
   return buildRpnFrames(channel1Based, 0x00, 0x02, 64 + clampedSemitones);
 }
+
+export function buildNoteOn(
+  channel1Based: number,
+  note: number,
+  velocity: number
+): number[] {
+  const ch = clampMidiChannel0(channel1Based);
+  return [0x90 | ch, clampMidiData(note), clampMidiData(velocity)];
+}
+
+export function buildNoteOff(channel1Based: number, note: number): number[] {
+  const ch = clampMidiChannel0(channel1Based);
+  return [0x80 | ch, clampMidiData(note), 0];
+}

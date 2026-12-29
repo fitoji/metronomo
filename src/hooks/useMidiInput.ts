@@ -9,6 +9,8 @@ import {
 import {
   buildBankSelectAndProgramChange,
   buildControlChange,
+  buildNoteOff,
+  buildNoteOn,
   buildResetAllControllers,
   buildRpnFrames,
 } from '@/lib/midiOut';
@@ -46,7 +48,7 @@ export interface UseMidiInputResult {
   selectedOutputId: string | null;
   keyboard: MidiKeyboardState;
   activeToneId: string | null;
-  connect: () => Promise<void>;
+  connect: () => Promise<boolean | void>;
   disconnect: () => void;
   selectInput: (id: string) => void;
   selectOutput: (id: string) => void;
@@ -60,7 +62,17 @@ export interface UseMidiInputResult {
     channel1Based?: number
   ) => boolean;
   resetControllers: (channel1Based?: number) => boolean;
+  sendNotePing?: (
+    note?: number,
+    velocity?: number,
+    durationMs?: number,
+    channel1Based?: number
+  ) => boolean;
   panic: () => void;
+}
+
+function isVirtualLoopbackPort(name: string): boolean {
+  return /\b(iac|midi through|loopbe|loopmidi|virtual)\b/i.test(name);
 }
 
 function checkMidiSupported(): boolean {
@@ -133,8 +145,12 @@ export function useMidiInput(
     if (currentInputId && nextInputs.some((d) => d.id === currentInputId && d.state === 'connected')) {
       resolvedInputId = currentInputId;
     } else {
-      const connected = nextInputs.find((d) => d.state === 'connected');
-      resolvedInputId = connected ? connected.id : nextInputs[0]?.id ?? null;
+      const hardwareConnected = nextInputs.find(
+        (d) => d.state === 'connected' && !isVirtualLoopbackPort(d.name)
+      );
+      const anyConnected = nextInputs.find((d) => d.state === 'connected');
+      resolvedInputId =
+        hardwareConnected?.id ?? anyConnected?.id ?? nextInputs[0]?.id ?? null;
     }
     setSelectedInputId(resolvedInputId);
 
@@ -150,18 +166,22 @@ export function useMidiInput(
       if (sameName) {
         resolvedOutputId = sameName.id;
       } else {
+        const hardwareOut = nextOutputs.find(
+          (d) => d.state === 'connected' && !isVirtualLoopbackPort(d.name)
+        );
         const connectedOut = nextOutputs.find((d) => d.state === 'connected');
-        resolvedOutputId = connectedOut ? connectedOut.id : nextOutputs[0]?.id ?? null;
+        resolvedOutputId =
+          hardwareOut?.id ?? connectedOut?.id ?? nextOutputs[0]?.id ?? null;
       }
     }
     setSelectedOutputId(resolvedOutputId);
   }, []);
 
-  const connect = useCallback(async () => {
+  const connect = useCallback(async (): Promise<boolean> => {
     if (!checkMidiSupported()) {
       setStatus('unsupported');
       setErrorMessage('Este navegador no soporta Web MIDI API.');
-      return;
+      return false;
     }
 
     setStatus('connecting');
@@ -175,6 +195,8 @@ export function useMidiInput(
       };
       syncPortsFromAccess(access);
       setStatus('connected');
+      const foundInputs = extractPortDevices(access.inputs);
+      return foundInputs.some((d) => d.state === 'connected');
     } catch (error) {
       const isDenied =
         error instanceof DOMException &&
@@ -185,6 +207,7 @@ export function useMidiInput(
           ? 'Permiso MIDI denegado. Habilita el acceso MIDI en tu navegador.'
           : 'No se pudo acceder a los dispositivos MIDI.'
       );
+      return false;
     }
   }, [syncPortsFromAccess]);
 
@@ -312,6 +335,36 @@ export function useMidiInput(
     [selectedOutputId, status]
   );
 
+  const sendNotePing = useCallback(
+    (
+      note = 96,
+      velocity = 100,
+      durationMs = 85,
+      channel1Based = 1
+    ): boolean => {
+      const access = accessRef.current;
+      if (!access || status !== 'connected' || !selectedOutputId) return false;
+      const port = access.outputs?.get(selectedOutputId);
+      if (!port || port.state !== 'connected') return false;
+      const matchedOut = outputs.find((o) => o.id === selectedOutputId);
+      if (matchedOut && isVirtualLoopbackPort(matchedOut.name)) return false;
+      try {
+        port.send(buildNoteOn(channel1Based, note, velocity));
+        window.setTimeout(() => {
+          try {
+            port.send(buildNoteOff(channel1Based, note));
+          } catch {
+            // Port closed before noteoff.
+          }
+        }, Math.max(25, durationMs));
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [outputs, selectedOutputId, status]
+  );
+
   const panic = useCallback(() => {
     setKeyboard(createEmptyMidiKeyboardState());
   }, []);
@@ -328,7 +381,16 @@ export function useMidiInput(
 
     activePortRef.current = port;
     port.onmidimessage = (message: MIDIMessageEvent) => {
-      const parsed = parseMidiMessage(message.data, message.timeStamp);
+      const now = performance.now();
+      const rawTimestamp = message.timeStamp;
+      const safeTimestamp =
+        typeof rawTimestamp === 'number' &&
+        Number.isFinite(rawTimestamp) &&
+        rawTimestamp > 0 &&
+        Math.abs(rawTimestamp - now) < 1000
+          ? rawTimestamp
+          : now;
+      const parsed = parseMidiMessage(message.data, safeTimestamp);
       if (!parsed) return;
       if (parsed.type === 'bankselect') {
         if (parsed.bank === 'msb') incomingBankRef.current.msb = parsed.value;
@@ -381,6 +443,7 @@ export function useMidiInput(
     sendControlChange,
     sendRpn,
     resetControllers,
+    sendNotePing,
     panic,
   };
 }
