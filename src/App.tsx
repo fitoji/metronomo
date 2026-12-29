@@ -1,21 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import {
-  DndContext,
-  KeyboardSensor,
-  PointerSensor,
-  TouchSensor,
-  useSensor,
-  useSensors,
-  type DragEndEvent,
-} from '@dnd-kit/core';
-import { restrictToParentElement } from '@dnd-kit/modifiers';
-import { Button } from '@ui-sdk/react/button';
-import { Progress, ProgressIndicator, ProgressTrack } from '@ui-sdk/react/progress';
-import { Play, Square, Timer, Pause, RotateCcw, Download, PanelTop, Piano, RefreshCw, WifiOff } from 'lucide-react';
-import { CardSurface } from '@/components/CardSurface';
-import { DraggableCard, freePositionCoordinates } from '@/components/DraggableCard';
-import Magnet from '@/components/Magnet';
+import type { DragEndEvent } from '@dnd-kit/core';
+import { FreeModeCanvas } from '@/components/FreeModeCanvas';
 import { MetronomePanel } from '@/components/MetronomePanel';
 import { MidiRhythmPanel } from '@/components/MidiRhythmPanel';
 import { MidiSoundDrawer } from '@/components/MidiSoundDrawer';
@@ -34,7 +20,6 @@ import {
 } from '@/components/BeatIndicators';
 import {
   DEFAULT_TOOLBAR_ORDER,
-  DraggableToolbarItem,
   type ToolbarButtonId,
 } from '@/components/DraggableToolbarItem';
 
@@ -44,9 +29,6 @@ const PracticeStatsCard = lazy(() =>
 const SettingsDialog = lazy(() =>
   import('@/components/SettingsDialog').then((m) => ({ default: m.SettingsDialog }))
 );
-const MidiPracticeCard = lazy(() =>
-  import('@/components/MidiPracticeCard').then((m) => ({ default: m.MidiPracticeCard }))
-);
 import { useCardLayout } from '@/hooks/useCardLayout';
 import { useMetronome, type BeatEvent } from '@/hooks/useMetronome';
 import { useMidiInput } from '@/hooks/useMidiInput';
@@ -54,6 +36,9 @@ import { useMidiSoundState } from '@/hooks/useMidiSoundState';
 import { usePianoViewport } from '@/hooks/usePianoViewport';
 import { usePracticeTimer } from '@/hooks/usePracticeTimer';
 import { usePwa } from '@/hooks/usePwa';
+import { useRepertoire } from '@/hooks/useRepertoire';
+import { useStudioWorkspaceState } from '@/hooks/useStudioWorkspaceState';
+import { useVisualEffects } from '@/hooks/useVisualEffects';
 import { useWakeLock } from '@/hooks/useWakeLock';
 import { CARD_GAP_PX, clampCardGap, type CardId } from '@/lib/layout';
 import {
@@ -96,16 +81,7 @@ import {
   type RhythmGridMode,
   type RhythmSessionStats,
 } from '@/lib/rhythmEval';
-import {
-  readActiveRepertoireListId,
-  readDailyGoalMinutes,
-  readRepertoireLists,
-  writeActiveRepertoireListId,
-  writeDailyGoalMinutes,
-  writeRepertoireLists,
-  type RepertoireList,
-  type RepertoirePreset,
-} from '@/lib/repertoire';
+import { type RepertoirePreset } from '@/lib/repertoire';
 import {
   DEFAULT_METRONOME_SOUND,
   DEFAULT_METRONOME_VOLUME,
@@ -125,42 +101,8 @@ import {
   nextTimeSignature,
   type TimeSignature,
 } from '@/lib/tempo';
-import {
-  applyAppTheme,
-  applyFontScale,
-  clampFontScale,
-  getParticleCount,
-  readStoredAppTheme,
-  readStoredBorderGlow,
-  readStoredFontScale,
-  readStoredParticlesMode,
-  writeStoredAppTheme,
-  writeStoredBorderGlow,
-  writeStoredFontScale,
-  writeStoredParticlesMode,
-  type AppTheme,
-  type ParticlesMode,
-} from '@/lib/visualEffects';
-import {
-  matchStudioPreset,
-  normalizeStudioPanels,
-  PIANO_DOCK_HEIGHTS,
-  readStoredPianoCollapsed,
-  readStoredPianoDockSize,
-  readStoredStudioPanels,
-  readStoredStudioPreset,
-  readStoredWorkspaceMode,
-  STUDIO_PRESETS,
-  writeStoredPianoCollapsed,
-  writeStoredPianoDockSize,
-  writeStoredStudioPanels,
-  writeStoredStudioPreset,
-  writeStoredWorkspaceMode,
-  type PianoDockSize,
-  type StudioPanelId,
-  type StudioPresetId,
-  type WorkspaceMode,
-} from '@/lib/workspace';
+import { getParticleCount } from '@/lib/visualEffects';
+import { PIANO_DOCK_HEIGHTS } from '@/lib/workspace';
 import { cn } from '@/lib/utils';
 
 const POMODORO_SOUND_STORAGE_KEY = 'metronomo:pomodoro-sound:v1';
@@ -291,16 +233,28 @@ function App() {
   const shouldReduceMotion = useReducedMotion();
   const [activeUser, setActiveUser] = useState<string>(() => getActivePracticeUser());
   const [users, setUsers] = useState<string[]>(() => getStoredPracticeUsers());
-  const [dailyGoalMinutes, setDailyGoalMinutes] = useState<number>(() =>
-    readDailyGoalMinutes(getActivePracticeUser())
-  );
-  const [repertoireLists, setRepertoireLists] = useState<RepertoireList[]>(() =>
-    readRepertoireLists(getActivePracticeUser())
-  );
-  const [activeRepertoireListId, setActiveRepertoireListId] = useState<string>(() => {
-    const user = getActivePracticeUser();
-    return readActiveRepertoireListId(user, readRepertoireLists(user));
-  });
+  const repertoire = useRepertoire(activeUser);
+  const {
+    dailyGoalMinutes,
+    repertoireLists,
+    activeRepertoireListId,
+    activeRepertoireList,
+    activeListItems,
+    activeListDoneCount,
+    nextPendingPreset,
+    syncForUser: syncRepertoireForUser,
+    applyDailyGoalForActiveUser,
+    handleChangeDailyGoal,
+    handleSelectRepertoireList,
+    handleCreateRepertoireList,
+    handleRenameRepertoireList,
+    handleDeleteRepertoireList,
+    addRepertoirePreset,
+    handleTogglePresetDone,
+    handleUpdatePreset,
+    handleDeleteRepertoirePreset,
+    handleResetDoneInActiveList,
+  } = repertoire;
   const audioCtxRef = useRef<AudioContext | null>(null);
   const playingRef = useRef(false);
   const isMutedRef = useRef(false);
@@ -422,9 +376,7 @@ function App() {
       settings.dailyGoalMinutes >= 5 &&
       settings.dailyGoalMinutes <= 480
     ) {
-      const mins = Math.round(settings.dailyGoalMinutes);
-      setDailyGoalMinutes(mins);
-      writeDailyGoalMinutes(getActivePracticeUser(), mins);
+      applyDailyGoalForActiveUser(Math.round(settings.dailyGoalMinutes));
     }
     if (Array.isArray(settings.toolbarOrder)) {
       const valid = settings.toolbarOrder.filter((id): id is ToolbarButtonId =>
@@ -476,7 +428,7 @@ function App() {
         // Ignore storage errors.
       }
     }
-  }, []);
+  }, [applyDailyGoalForActiveUser]);
 
   useEffect(() => {
     let cancelled = false;
@@ -509,10 +461,7 @@ function App() {
       const nextUser = setActivePracticeUser(name);
       setActiveUser(nextUser);
       setUsers(getStoredPracticeUsers());
-      setDailyGoalMinutes(readDailyGoalMinutes(nextUser));
-      const nextLists = readRepertoireLists(nextUser);
-      setRepertoireLists(nextLists);
-      setActiveRepertoireListId(readActiveRepertoireListId(nextUser, nextLists));
+      syncRepertoireForUser(nextUser);
       setSaveError(false);
       practice.hydrateSummary({ totalSeconds: 0, totalPomodoros: 0 });
       setStats(computePracticeStats([]));
@@ -532,7 +481,7 @@ function App() {
         // Keep empty state when DB is unavailable (e.g. in unit tests)
       }
     },
-    [applyDbSettings, practice]
+    [applyDbSettings, practice, syncRepertoireForUser]
   );
 
   const clearScheduledClicks = useCallback(() => {
@@ -918,138 +867,31 @@ function App() {
   });
   const [midiCardVisible, setMidiCardVisible] = useState(false);
   const [soundDrawerOpen, setSoundDrawerOpen] = useState(false);
-  const [particlesMode, setParticlesMode] = useState<ParticlesMode>(readStoredParticlesMode);
-  const [borderGlowEnabled, setBorderGlowEnabled] = useState<boolean>(readStoredBorderGlow);
-  const [appTheme, setAppTheme] = useState<AppTheme>(readStoredAppTheme);
-  const [fontScale, setFontScale] = useState<number>(readStoredFontScale);
-
-  useEffect(() => {
-    applyAppTheme(appTheme);
-  }, [appTheme]);
-
-  useEffect(() => {
-    applyFontScale(fontScale);
-  }, [fontScale]);
-
-  const handleChangeFontScale = useCallback((scale: number) => {
-    const clamped = clampFontScale(scale);
-    setFontScale(clamped);
-    writeStoredFontScale(clamped);
-    applyFontScale(clamped);
-  }, []);
-
-  const handleChangeAppTheme = useCallback((theme: AppTheme) => {
-    setAppTheme(theme);
-    writeStoredAppTheme(theme);
-    applyAppTheme(theme);
-  }, []);
-  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>(readStoredWorkspaceMode);
-  const [studioPanels, setStudioPanels] = useState<StudioPanelId[]>(readStoredStudioPanels);
-  const [studioPreset, setStudioPreset] = useState<StudioPresetId | null>(readStoredStudioPreset);
-  const [pianoDockCollapsed, setPianoDockCollapsed] = useState<boolean>(readStoredPianoCollapsed);
-  const [pianoDockSize, setPianoDockSize] = useState<PianoDockSize>(readStoredPianoDockSize);
-  const [isFullscreen, setIsFullscreen] = useState<boolean>(() =>
-    typeof document !== 'undefined' && Boolean(document.fullscreenElement)
-  );
-  const fullscreenSupported =
-    typeof document !== 'undefined' &&
-    typeof document.documentElement?.requestFullscreen === 'function';
-
-  const handleChangeWorkspaceMode = useCallback((mode: WorkspaceMode) => {
-    setWorkspaceMode(mode);
-    writeStoredWorkspaceMode(mode);
-  }, []);
-
-  const handleSelectStudioPreset = useCallback((presetId: StudioPresetId) => {
-    const found = STUDIO_PRESETS.find((p) => p.id === presetId);
-    if (!found) return;
-    const nextPanels = normalizeStudioPanels(found.panels);
-    setStudioPanels(nextPanels);
-    setStudioPreset(presetId);
-    writeStoredStudioPanels(nextPanels);
-    writeStoredStudioPreset(presetId);
-  }, []);
-
-  const handleToggleStudioPanel = useCallback((panelId: StudioPanelId) => {
-    setStudioPanels((prev) => {
-      const exists = prev.includes(panelId);
-      if (exists && prev.length === 1) return prev;
-      const next = normalizeStudioPanels(
-        exists ? prev.filter((id) => id !== panelId) : [...prev, panelId]
-      );
-      const matched = matchStudioPreset(next);
-      setStudioPreset(matched);
-      writeStoredStudioPanels(next);
-      writeStoredStudioPreset(matched);
-      return next;
-    });
-  }, []);
-
-  const handleTogglePianoDockCollapsed = useCallback(() => {
-    setPianoDockCollapsed((prev) => {
-      const next = !prev;
-      writeStoredPianoCollapsed(next);
-      return next;
-    });
-  }, []);
-
-  const handleChangePianoDockSize = useCallback((size: PianoDockSize) => {
-    setPianoDockSize(size);
-    writeStoredPianoDockSize(size);
-  }, []);
-
-  const handleToggleFullscreen = useCallback(() => {
-    if (!fullscreenSupported) return;
-    if (document.fullscreenElement) {
-      void document.exitFullscreen?.().catch(() => undefined);
-    } else {
-      void document.documentElement.requestFullscreen?.().catch(() => undefined);
-    }
-  }, [fullscreenSupported]);
-
-  useEffect(() => {
-    if (typeof document === 'undefined') return;
-    const onFullscreenChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
-    };
-    document.addEventListener('fullscreenchange', onFullscreenChange);
-    return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
-  }, []);
-
-  useEffect(() => {
-    const onWorkspaceKeyDown = (event: KeyboardEvent) => {
-      if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
-      const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) {
-        return;
-      }
-
-      if ((event.key === 'l' || event.key === 'L') && layout.isDesktop) {
-        event.preventDefault();
-        setWorkspaceMode((prev) => {
-          const next: WorkspaceMode = prev === 'studio' ? 'free' : 'studio';
-          writeStoredWorkspaceMode(next);
-          return next;
-        });
-      } else if ((event.key === 'f' || event.key === 'F') && fullscreenSupported) {
-        event.preventDefault();
-        handleToggleFullscreen();
-      }
-    };
-
-    window.addEventListener('keydown', onWorkspaceKeyDown);
-    return () => window.removeEventListener('keydown', onWorkspaceKeyDown);
-  }, [fullscreenSupported, handleToggleFullscreen, layout.isDesktop]);
-
-  const handleChangeParticlesMode = useCallback((mode: ParticlesMode) => {
-    setParticlesMode(mode);
-    writeStoredParticlesMode(mode);
-  }, []);
-
-  const handleToggleBorderGlow = useCallback((enabled: boolean) => {
-    setBorderGlowEnabled(enabled);
-    writeStoredBorderGlow(enabled);
-  }, []);
+  const {
+    particlesMode,
+    borderGlowEnabled,
+    appTheme,
+    fontScale,
+    handleChangeParticlesMode,
+    handleToggleBorderGlow,
+    handleChangeAppTheme,
+    handleChangeFontScale,
+  } = useVisualEffects();
+  const {
+    workspaceMode,
+    studioPanels,
+    studioPreset,
+    pianoDockCollapsed,
+    pianoDockSize,
+    isFullscreen,
+    fullscreenSupported,
+    handleChangeWorkspaceMode,
+    handleSelectStudioPreset,
+    handleToggleStudioPanel,
+    handleTogglePianoDockCollapsed,
+    handleChangePianoDockSize,
+    handleToggleFullscreen,
+  } = useStudioWorkspaceState(layout.isDesktop);
   const [midiOutputChannel, setMidiOutputChannel] = useState<number>(() => {
     try {
       const raw = window.localStorage.getItem(MIDI_OUTPUT_CHANNEL_STORAGE_KEY);
@@ -1148,91 +990,6 @@ function App() {
     });
     setActiveSoundPresetId((prev) => (prev === id ? null : prev));
   }, []);
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 8 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: freePositionCoordinates })
-  );
-
-  const toolbarSensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 8 } })
-  );
-
-  const handleChangeDailyGoal = useCallback(
-    (minutes: number) => {
-      setDailyGoalMinutes(minutes);
-      writeDailyGoalMinutes(activeUser, minutes);
-      void setUserSetting('dailyGoalMinutes', minutes).catch(() => undefined);
-    },
-    [activeUser]
-  );
-
-  const updateActiveListItems = useCallback(
-    (updater: (items: RepertoirePreset[]) => RepertoirePreset[]) => {
-      setRepertoireLists((prev) => {
-        const next = prev.map((list) =>
-          list.id === activeRepertoireListId ? { ...list, items: updater(list.items) } : list
-        );
-        writeRepertoireLists(activeUser, next);
-        return next;
-      });
-    },
-    [activeRepertoireListId, activeUser]
-  );
-
-  const handleSelectRepertoireList = useCallback(
-    (listId: string) => {
-      setActiveRepertoireListId(listId);
-      writeActiveRepertoireListId(activeUser, listId);
-    },
-    [activeUser]
-  );
-
-  const handleCreateRepertoireList = useCallback(
-    (name: string) => {
-      const newList: RepertoireList = {
-        id: `list-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        name,
-        items: [],
-      };
-      setRepertoireLists((prev) => {
-        const next = [...prev, newList];
-        writeRepertoireLists(activeUser, next);
-        return next;
-      });
-      setActiveRepertoireListId(newList.id);
-      writeActiveRepertoireListId(activeUser, newList.id);
-    },
-    [activeUser]
-  );
-
-  const handleRenameRepertoireList = useCallback(
-    (listId: string, name: string) => {
-      setRepertoireLists((prev) => {
-        const next = prev.map((list) => (list.id === listId ? { ...list, name } : list));
-        writeRepertoireLists(activeUser, next);
-        return next;
-      });
-    },
-    [activeUser]
-  );
-
-  const handleDeleteRepertoireList = useCallback(
-    (listId: string) => {
-      setRepertoireLists((prev) => {
-        if (prev.length <= 1) return prev;
-        const next = prev.filter((list) => list.id !== listId);
-        writeRepertoireLists(activeUser, next);
-        if (activeRepertoireListId === listId && next[0]) {
-          setActiveRepertoireListId(next[0].id);
-          writeActiveRepertoireListId(activeUser, next[0].id);
-        }
-        return next;
-      });
-    },
-    [activeRepertoireListId, activeUser]
-  );
 
   const handleSaveRepertoirePreset = useCallback(
     (name: string) => {
@@ -1249,16 +1006,16 @@ function App() {
             ? { midiToneId: midi.activeToneId }
             : {}),
       };
-      updateActiveListItems((items) => [nextItem, ...items]);
+      addRepertoirePreset(nextItem);
     },
     [
       activeSoundPresetId,
+      addRepertoirePreset,
       bpm,
       midi.activeToneId,
       midi.status,
       practice.studyTopic,
       timeSignature,
-      updateActiveListItems,
     ]
   );
 
@@ -1297,39 +1054,6 @@ function App() {
       soundPresets,
     ]
   );
-
-  const handleTogglePresetDone = useCallback(
-    (id: string) => {
-      updateActiveListItems((items) =>
-        items.map((item) => (item.id === id ? { ...item, done: !item.done } : item))
-      );
-    },
-    [updateActiveListItems]
-  );
-
-  const handleUpdatePreset = useCallback(
-    (id: string, patch: Pick<RepertoirePreset, 'name' | 'bpm' | 'timeSignature'>) => {
-      updateActiveListItems((items) =>
-        items.map((item) =>
-          item.id === id
-            ? { ...item, ...patch, topic: item.topic === item.name ? patch.name : item.topic }
-            : item
-        )
-      );
-    },
-    [updateActiveListItems]
-  );
-
-  const handleDeleteRepertoirePreset = useCallback(
-    (id: string) => {
-      updateActiveListItems((items) => items.filter((item) => item.id !== id));
-    },
-    [updateActiveListItems]
-  );
-
-  const handleResetDoneInActiveList = useCallback(() => {
-    updateActiveListItems((items) => items.map((item) => ({ ...item, done: false })));
-  }, [updateActiveListItems]);
 
   const toggleMinimizePresets = useCallback(() => {
     setPresetsMinimized((prev) => {
@@ -1411,23 +1135,15 @@ function App() {
       setStats(computePracticeStats(sessions));
       setMidiStats(computeMidiStats(midiSessions));
       applyDbSettings(dbSettings);
-      setDailyGoalMinutes(readDailyGoalMinutes(activeUser));
-      const nextLists = readRepertoireLists(activeUser);
-      setRepertoireLists(nextLists);
-      setActiveRepertoireListId(readActiveRepertoireListId(activeUser, nextLists));
+      syncRepertoireForUser(activeUser);
       return inserted;
     },
-    [activeUser, applyDbSettings, practice.hydrateSummary]
+    [activeUser, applyDbSettings, practice.hydrateSummary, syncRepertoireForUser]
   );
 
   const activePresetLabel = PRESETS.find((preset) => preset.bpm === bpm)?.label ?? null;
   const liveTodaySeconds =
     stats.todaySeconds + Math.max(0, practice.totalSeconds - stats.totalSeconds);
-  const activeRepertoireList =
-    repertoireLists.find((l) => l.id === activeRepertoireListId) ?? repertoireLists[0];
-  const activeListItems = activeRepertoireList?.items ?? [];
-  const activeListDoneCount = activeListItems.filter((item) => item.done).length;
-  const nextPendingPreset = activeListItems.find((item) => !item.done) ?? null;
   const dailyGoalProgress = Math.min(
     100,
     Math.round((liveTodaySeconds / (dailyGoalMinutes * 60)) * 100)
@@ -1686,495 +1402,109 @@ function App() {
           }}
         />
       ) : (
-      <>
-      <DndContext
-        sensors={sensors}
-        modifiers={[restrictToParentElement]}
-        onDragEnd={handleDragEnd}
-      >
-        <DraggableCard
-          id="metronome"
-          label="metrónomo"
-          position={layout.positions.metronome}
-          isDesktop={layout.isDesktop}
-          isReady={layout.isReady}
-          registerRef={layout.setCardElement('metronome')}
-          onResetCard={() => layout.resetCard('metronome')}
-          customWidth={layout.widths.metronome}
-          onResizeWidth={(w) => layout.setCardWidth('metronome', w)}
-          onResetWidth={() => layout.resetCardWidth('metronome')}
-          minimized={minimizedCards.metronome}
-          onToggleMinimize={() => toggleMinimizeCard('metronome')}
-          minimizedContent={
-            <CardSurface
-              borderGlowEnabled={borderGlowEnabled}
-              borderRadius={20}
-              glowRadius={28}
-              glowIntensity={0.9}
-              animated
-            >
-              <div className="flex items-center justify-between gap-3 p-4 pr-20">
-                <div className="flex items-center gap-3 min-w-0">
-                  <span
-                    aria-hidden="true"
-                    className={cn(
-                      'h-3 w-3 shrink-0 rounded-full transition-all duration-100',
-                      activeBeat === 0
-                        ? 'bg-amber-400 scale-125 shadow-[0_0_12px_rgba(251,191,36,0.8)]'
-                        : activeBeat > 0
-                          ? 'bg-stone-200 scale-110'
-                          : 'bg-stone-700'
-                    )}
-                  />
-                  <div className="min-w-0">
-                    <div className="flex items-baseline gap-1.5">
-                      <span className="text-2xl font-bold tabular-nums tracking-tight text-amber-400">
-                        {bpm}
-                      </span>
-                      <span className="text-xs text-stone-400">BPM</span>
-                    </div>
-                    <span className="text-[11px] font-medium text-stone-400 tabular-nums">
-                      {timeSignature}
-                    </span>
-                  </div>
-                </div>
-                <Button
-                  onClick={handlePlayStop}
-                  aria-label={isPlaying ? 'Detener metrónomo' : 'Iniciar metrónomo'}
-                  className={cn(
-                    'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60',
-                    isPlaying
-                      ? 'border border-red-500/30 bg-red-500/15 text-red-400 hover:bg-red-500/25'
-                      : 'bg-amber-400 text-stone-950 hover:bg-amber-300'
-                  )}
-                >
-                  {isPlaying ? (
-                    <Square className="h-4 w-4 fill-current" />
-                  ) : (
-                    <Play className="h-4 w-4 fill-current" />
-                  )}
-                </Button>
-              </div>
-            </CardSurface>
-          }
-        >
-          <CardSurface
-            borderGlowEnabled={borderGlowEnabled}
-            borderRadius={24}
-            glowRadius={36}
-            glowIntensity={0.95}
-            animated
-          >
-            <MetronomePanel
-              bpm={bpm}
-              timeSignature={timeSignature}
-              activeBeat={activeBeat}
-              beatAccents={beatAccents}
-              gapPattern={gapPattern}
-              isGapActive={isGapActive}
-              isPlaying={isPlaying}
-              isMuted={isMuted}
-              onPlayStop={handlePlayStop}
-              onCycleTimeSignature={handleCycleTimeSignature}
-              onCycleBeatAccent={handleCycleBeatAccent}
-              onCycleGapPattern={handleCycleGapPattern}
-              onTapTempo={handleTapTempo}
-              onToggleMute={toggleMute}
-              onStepScale={stepScale}
-              onChangeBpm={changeBpm}
-            />
-          </CardSurface>
-          <TempoPresets
-            activeLabel={activePresetLabel}
-            onSelect={(preset) => changeBpm(preset.bpm)}
-            disabled={isPlaying}
-            minimized={presetsMinimized}
-            onToggleMinimize={toggleMinimizePresets}
-            variant="floating"
-          />
-        </DraggableCard>
-
-        <DraggableCard
-          id="pomodoro"
-          label="pomodoro"
-          position={layout.positions.pomodoro}
-          isDesktop={layout.isDesktop}
-          isReady={layout.isReady}
-          registerRef={layout.setCardElement('pomodoro')}
-          onResetCard={() => layout.resetCard('pomodoro')}
-          customWidth={layout.widths.pomodoro}
-          onResizeWidth={(w) => layout.setCardWidth('pomodoro', w)}
-          onResetWidth={() => layout.resetCardWidth('pomodoro')}
-          minimized={minimizedCards.pomodoro}
-          onToggleMinimize={() => toggleMinimizeCard('pomodoro')}
-          minimizedContent={
-            <CardSurface
-              borderGlowEnabled={borderGlowEnabled}
-              borderRadius={20}
-              glowRadius={28}
-              glowIntensity={0.9}
-              animated
-            >
-              <div className="overflow-hidden rounded-[inherit]">
-                <Progress
-                  value={practice.progress}
-                  aria-label="Progreso del pomodoro"
-                  className="w-full"
-                >
-                  <ProgressTrack className="block h-1.5 w-full overflow-hidden bg-stone-800/70">
-                    <ProgressIndicator className="block h-full bg-gradient-to-r from-amber-500 via-amber-400 to-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.5)] transition-[width] duration-300 ease-out" />
-                  </ProgressTrack>
-                </Progress>
-                <div className="flex items-center justify-between gap-3 p-4 pr-20">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <Timer className="h-4 w-4 shrink-0 text-amber-300" aria-hidden="true" />
-                      <span className="text-2xl font-bold tabular-nums tracking-tight text-amber-400">
-                        {String(practice.minutes).padStart(2, '0')}:
-                        {String(practice.seconds).padStart(2, '0')}
-                      </span>
-                    </div>
-                    <p className="truncate text-[11px] text-stone-400 mt-0.5">
-                      {practice.studyTopic.trim() || `${practice.durationMinutes} min`}
-                    </p>
-                  </div>
-                  <Button
-                    onClick={practice.status === 'running' ? practice.pause : handleStartPractice}
-                    aria-label={
-                      practice.status === 'running'
-                        ? 'Pausar tiempo de práctica'
-                        : isCountingIn
-                          ? 'Cancelar cuenta previa'
-                          : 'Iniciar tiempo de práctica'
-                    }
-                    className={cn(
-                      'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60',
-                      practice.status === 'running'
-                        ? 'border border-orange-300/30 bg-orange-400/15 text-orange-300 hover:bg-orange-400/25'
-                        : 'bg-amber-400 text-stone-950 hover:bg-amber-300'
-                    )}
-                  >
-                    {practice.status === 'running' ? (
-                      <Pause className="h-4 w-4 fill-current" />
-                    ) : isCountingIn ? (
-                      <Square className="h-4 w-4 fill-current" />
-                    ) : (
-                      <Play className="h-4 w-4 fill-current" />
-                    )}
-                  </Button>
-                </div>
-              </div>
-            </CardSurface>
-          }
-        >
-          <CardSurface
-            borderGlowEnabled={borderGlowEnabled}
-            borderRadius={24}
-            glowRadius={36}
-            glowIntensity={0.95}
-            animated
-          >
-            <PomodoroPanel
-              practice={practice}
-              showStats={showStats}
-              onToggleStats={() => setShowStats((open) => !open)}
-              countInEnabled={countInEnabled}
-              isCountingIn={isCountingIn}
-              onToggleCountIn={handleToggleCountIn}
-              onStartPractice={handleStartPractice}
-              saveError={saveError}
-            />
-          </CardSurface>
-        <AnimatePresence initial={false}>
-          {showStats && (
-            <motion.div
-              key="practice-stats-card"
-              initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, x: -12, scale: 0.98 }}
-              animate={shouldReduceMotion ? { opacity: 1 } : { opacity: 1, x: 0, scale: 1 }}
-              exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, x: -8, scale: 0.98 }}
-              transition={{ duration: shouldReduceMotion ? 0.1 : 0.22, ease: [0.22, 1, 0.36, 1] }}
-              style={{ transformOrigin: 'left top' }}
-              className="mt-3 lg:mt-0 lg:absolute lg:left-[calc(100%+12px)] lg:top-0 lg:z-20 lg:w-80 lg:max-h-[calc(100dvh-5rem)] lg:overflow-y-auto"
-            >
-              <Suspense fallback={null}>
-                <PracticeStatsCard
-                  stats={stats}
-                  midiStats={midiStats}
-                  liveTotalSeconds={practice.totalSeconds}
-                  livePomodoros={practice.completedPomodoros}
-                  onExportDb={handleExportDb}
-                  onImportDb={handleImportDb}
-                />
-              </Suspense>
-            </motion.div>
-          )}
-        </AnimatePresence>
-        </DraggableCard>
-
-        <DraggableCard
-          id="repertoire"
-          label="repertorio"
-          position={layout.positions.repertoire}
-          isDesktop={layout.isDesktop}
-          isReady={layout.isReady}
-          registerRef={layout.setCardElement('repertoire')}
-          onResetCard={() => layout.resetCard('repertoire')}
-          customWidth={layout.widths.repertoire}
-          onResizeWidth={(w) => layout.setCardWidth('repertoire', w)}
-          onResetWidth={() => layout.resetCardWidth('repertoire')}
-          minimized={minimizedCards.repertoire}
-          onToggleMinimize={() => toggleMinimizeCard('repertoire')}
-          minimizedContent={
-            <CardSurface
-              borderGlowEnabled={borderGlowEnabled}
-              borderRadius={20}
-              glowRadius={28}
-              glowIntensity={0.9}
-              animated
-            >
-              <div className="p-4 pr-20 space-y-2">
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold text-stone-100 truncate">
-                    {activeRepertoireList?.name ?? 'General'}
-                  </span>
-                  <span className="text-amber-300 font-semibold tabular-nums shrink-0">
-                    {activeListDoneCount}/{activeListItems.length} · {dailyGoalProgress}%
-                  </span>
-                </div>
-                <Progress value={dailyGoalProgress} aria-label="Progreso de meta diaria">
-                  <ProgressTrack className="h-1.5 w-full overflow-hidden rounded-full border border-stone-800 bg-stone-900/90">
-                    <ProgressIndicator className="h-full rounded-full bg-gradient-to-r from-amber-500 to-amber-300 transition-[width] duration-300 ease-out" />
-                  </ProgressTrack>
-                </Progress>
-                {nextPendingPreset && (
-                  <p className="truncate text-[11px] text-stone-400">
-                    Siguiente: <span className="text-stone-200">{nextPendingPreset.name}</span> (
-                    {nextPendingPreset.bpm} BPM)
-                  </p>
-                )}
-              </div>
-            </CardSurface>
-          }
-        >
-          <RepertoireCard
-            todaySeconds={liveTodaySeconds}
-            dailyGoalMinutes={dailyGoalMinutes}
-            onChangeDailyGoal={handleChangeDailyGoal}
-            lists={repertoireLists}
-            activeListId={activeRepertoireListId}
-            onSelectList={handleSelectRepertoireList}
-            onCreateList={handleCreateRepertoireList}
-            onRenameList={handleRenameRepertoireList}
-            onDeleteList={handleDeleteRepertoireList}
-            currentBpm={bpm}
-            currentTimeSignature={timeSignature}
-            currentTopic={practice.studyTopic}
-            isMetronomePlaying={isPlaying}
-            onSavePreset={handleSaveRepertoirePreset}
-            onSelectPreset={handleSelectRepertoirePreset}
-            onTogglePresetDone={handleTogglePresetDone}
-            onUpdatePreset={handleUpdatePreset}
-            onDeletePreset={handleDeleteRepertoirePreset}
-            onResetDoneInActiveList={handleResetDoneInActiveList}
-          />
-        </DraggableCard>
-
-        {midiCardVisible && (
-          <DraggableCard
-            id="midi"
-            label="piano MIDI"
-            position={layout.positions.midi}
-            isDesktop={layout.isDesktop}
-            isReady={layout.isReady}
-            registerRef={layout.setCardElement('midi')}
-            onResetCard={() => layout.resetCard('midi')}
-            customWidth={layout.widths.midi}
-            onResizeWidth={(w) => layout.setCardWidth('midi', w)}
-            onResetWidth={() => layout.resetCardWidth('midi')}
-            minimized={minimizedCards.midi}
-            onToggleMinimize={() => toggleMinimizeCard('midi')}
-            minimizedContent={
-              <CardSurface
-                borderGlowEnabled={borderGlowEnabled}
-                borderRadius={20}
-                glowRadius={28}
-                glowIntensity={0.9}
-                animated
-              >
-                <div className="p-4 pr-20 flex items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold text-stone-100">Piano USB MIDI</span>
-                  <span className="text-amber-300 font-medium shrink-0">
-                    {midi.status === 'connected'
-                      ? `${Object.keys(midi.keyboard.pressedNotes).length} activas`
-                      : 'Desconectado'}
-                  </span>
-                </div>
-              </CardSurface>
-            }
-          >
+        <FreeModeCanvas
+          layout={layout}
+          borderGlowEnabled={borderGlowEnabled}
+          shouldReduceMotion={Boolean(shouldReduceMotion)}
+          minimizedCards={minimizedCards}
+          onToggleMinimizeCard={toggleMinimizeCard}
+          onCardDragEnd={handleDragEnd}
+          bpm={bpm}
+          timeSignature={timeSignature}
+          activeBeat={activeBeat}
+          beatAccents={beatAccents}
+          gapPattern={gapPattern}
+          isGapActive={isGapActive}
+          isPlaying={isPlaying}
+          isMuted={isMuted}
+          activePresetLabel={activePresetLabel}
+          presetsMinimized={presetsMinimized}
+          onToggleMinimizePresets={toggleMinimizePresets}
+          onPlayStop={handlePlayStop}
+          onCycleTimeSignature={handleCycleTimeSignature}
+          onCycleBeatAccent={handleCycleBeatAccent}
+          onCycleGapPattern={handleCycleGapPattern}
+          onTapTempo={handleTapTempo}
+          onToggleMute={toggleMute}
+          onStepScale={stepScale}
+          onChangeBpm={changeBpm}
+          practice={practice}
+          showStats={showStats}
+          onToggleStats={() => setShowStats((open) => !open)}
+          countInEnabled={countInEnabled}
+          isCountingIn={isCountingIn}
+          onToggleCountIn={handleToggleCountIn}
+          onStartPractice={handleStartPractice}
+          saveError={saveError}
+          stats={stats}
+          midiStats={midiStats}
+          onExportDb={handleExportDb}
+          onImportDb={handleImportDb}
+          liveTodaySeconds={liveTodaySeconds}
+          dailyGoalMinutes={dailyGoalMinutes}
+          dailyGoalProgress={dailyGoalProgress}
+          onChangeDailyGoal={handleChangeDailyGoal}
+          repertoireLists={repertoireLists}
+          activeRepertoireListId={activeRepertoireListId}
+          activeRepertoireList={activeRepertoireList}
+          activeListItems={activeListItems}
+          activeListDoneCount={activeListDoneCount}
+          nextPendingPreset={nextPendingPreset}
+          onSelectRepertoireList={handleSelectRepertoireList}
+          onCreateRepertoireList={handleCreateRepertoireList}
+          onRenameRepertoireList={handleRenameRepertoireList}
+          onDeleteRepertoireList={handleDeleteRepertoireList}
+          onSaveRepertoirePreset={handleSaveRepertoirePreset}
+          onSelectRepertoirePreset={handleSelectRepertoirePreset}
+          onTogglePresetDone={handleTogglePresetDone}
+          onUpdatePreset={handleUpdatePreset}
+          onDeleteRepertoirePreset={handleDeleteRepertoirePreset}
+          onResetDoneInActiveList={handleResetDoneInActiveList}
+          midi={midi}
+          midiCardVisible={midiCardVisible}
+          onToggleMidiCardVisible={() => setMidiCardVisible((prev) => !prev)}
+          rhythmStats={rhythmStats}
+          lastRhythmEval={lastRhythmEval}
+          rhythmGridMode={rhythmGridMode}
+          onChangeRhythmGridMode={setRhythmGridMode}
+          midiCalibrationOffsetMs={midiCalibrationOffsetMs}
+          onChangeMidiCalibration={handleChangeMidiCalibration}
+          onResetRhythmStats={handleResetRhythmStats}
+          soundDrawerOpen={soundDrawerOpen}
+          onToggleSoundDrawer={() => setSoundDrawerOpen((prev) => !prev)}
+          pianoViewport={pianoViewport}
+          pwa={pwa}
+          toolbarOrder={toolbarOrder}
+          onToolbarDragEnd={handleToolbarDragEnd}
+          onEnterStudioMode={() => handleChangeWorkspaceMode('studio')}
+          settingsSlot={
             <Suspense fallback={null}>
-              <MidiPracticeCard
-                midi={midi}
-                isMetronomePlaying={isPlaying}
-                rhythmStats={rhythmStats}
-                lastEvaluation={lastRhythmEval}
-                gridMode={rhythmGridMode}
-                onChangeGridMode={setRhythmGridMode}
-                calibrationOffsetMs={midiCalibrationOffsetMs}
-                onChangeCalibrationOffset={handleChangeMidiCalibration}
-                onResetRhythmStats={handleResetRhythmStats}
-                onOpenSoundDrawer={() => setSoundDrawerOpen((prev) => !prev)}
-                isSoundDrawerOpen={soundDrawerOpen}
-                onDockToStudio={
-                  layout.isDesktop ? () => handleChangeWorkspaceMode('studio') : undefined
-                }
+              <SettingsDialog
+                activeUser={activeUser}
+                users={users}
+                onSelectUser={handleSelectUser}
+                pomodoroSoundEnabled={pomodoroSoundEnabled}
+                onTogglePomodoroSound={handleTogglePomodoroSound}
+                metronomeSound={metronomeSound}
+                onChangeMetronomeSound={handleChangeMetronomeSound}
+                metronomeVolume={metronomeVolume}
+                onChangeMetronomeVolume={handleChangeMetronomeVolume}
+                cardGap={cardGap}
+                onChangeCardGap={handleChangeCardGap}
+                particlesMode={particlesMode}
+                onChangeParticlesMode={handleChangeParticlesMode}
                 borderGlowEnabled={borderGlowEnabled}
-                viewport={pianoViewport}
+                onToggleBorderGlow={handleToggleBorderGlow}
+                appTheme={appTheme}
+                onChangeAppTheme={handleChangeAppTheme}
+                fontScale={fontScale}
+                onChangeFontScale={handleChangeFontScale}
+                onExportDb={handleExportDb}
+                onImportDb={handleImportDb}
               />
             </Suspense>
-          </DraggableCard>
-        )}
-      </DndContext>
-
-      <DndContext sensors={toolbarSensors} onDragEnd={handleToolbarDragEnd}>
-        <div
-          data-testid="bottom-toolbar"
-          className="fixed bottom-4 right-4 z-20 flex max-w-[calc(100vw-2rem)] flex-wrap items-center justify-end gap-2 pb-[env(safe-area-inset-bottom)] pr-[env(safe-area-inset-right)]"
-        >
-          {pwa.isOffline && (
-            <span
-              role="status"
-              aria-live="polite"
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-stone-700/80 bg-stone-900/85 px-3.5 py-2 text-xs font-medium text-stone-300 shadow-lg backdrop-blur-md"
-            >
-              <WifiOff className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
-              Sin conexión
-            </span>
-          )}
-
-          {pwa.needRefresh && (
-            <Magnet
-              padding={56}
-              magnetStrength={3}
-              tilt={11}
-              scale={1.06}
-            >
-              <Button
-                onClick={() => void pwa.updateServiceWorker()}
-                aria-label="Actualizar aplicación"
-                className="inline-flex min-h-11 items-center gap-2 rounded-full border border-amber-400/40 bg-amber-400/15 px-4 py-2 text-xs font-medium text-amber-200 shadow-lg backdrop-blur-md transition-colors hover:bg-amber-400/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
-              >
-                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                Actualizar
-              </Button>
-            </Magnet>
-          )}
-
-          {layout.isDesktop && (
-            <Magnet padding={56} magnetStrength={3} tilt={11} scale={1.06}>
-              <Button
-                onClick={() => handleChangeWorkspaceMode('studio')}
-                aria-label="Cambiar a Modo Estudio"
-                className="inline-flex min-h-11 items-center gap-2 rounded-full border border-amber-200/15 bg-stone-900/80 px-4 py-2 text-xs font-medium text-stone-200 shadow-lg backdrop-blur-md transition-colors hover:border-amber-400/35 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
-              >
-                <PanelTop className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
-                Estudio
-              </Button>
-            </Magnet>
-          )}
-
-          <Magnet padding={56} magnetStrength={3} tilt={11} scale={1.06}>
-            <Button
-              onClick={() => setMidiCardVisible((prev) => !prev)}
-              aria-label="Mostrar u ocultar Piano MIDI"
-              aria-pressed={midiCardVisible}
-              className={cn(
-                'inline-flex min-h-11 items-center gap-2 rounded-full border px-4 py-2 text-xs font-medium shadow-lg backdrop-blur-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60',
-                midiCardVisible || midi.status === 'connected'
-                  ? 'border-amber-400/40 bg-amber-400/15 text-amber-200 hover:bg-amber-400/25'
-                  : 'border-amber-200/15 bg-stone-900/80 text-stone-200 hover:border-amber-400/35 hover:text-amber-200'
-              )}
-            >
-              <Piano className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
-              Piano MIDI
-            </Button>
-          </Magnet>
-
-          {toolbarOrder.map((itemId) => {
-            if (itemId === 'install') {
-              if (!pwa.canInstall) return null;
-              return (
-                <DraggableToolbarItem key="install" id="install">
-                  <Magnet padding={56} magnetStrength={3} tilt={11} scale={1.06}>
-                    <Button
-                      onClick={() => void pwa.promptInstall()}
-                      aria-label="Instalar aplicación"
-                      className="inline-flex min-h-11 items-center gap-2 rounded-full border border-amber-200/15 bg-stone-900/80 px-4 py-2 text-xs font-medium text-stone-200 shadow-lg backdrop-blur-md transition-colors hover:border-amber-400/35 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
-                    >
-                      <Download className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
-                      Instalar
-                    </Button>
-                  </Magnet>
-                </DraggableToolbarItem>
-              );
-            }
-            if (itemId === 'reorder') {
-              if (!layout.isDesktop) return null;
-              return (
-                <DraggableToolbarItem key="reorder" id="reorder">
-                  <Magnet padding={56} magnetStrength={3} tilt={11} scale={1.06}>
-                    <Button
-                      onClick={layout.reset}
-                      aria-label="Reordenar tarjetas"
-                      className="inline-flex min-h-11 items-center gap-2 rounded-full border border-amber-200/15 bg-stone-900/80 px-4 py-2 text-xs font-medium text-stone-200 shadow-lg backdrop-blur-md transition-colors hover:border-amber-400/35 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                      Reordenar
-                    </Button>
-                  </Magnet>
-                </DraggableToolbarItem>
-              );
-            }
-            if (itemId === 'shortcuts') {
-              return (
-                <DraggableToolbarItem key="shortcuts" id="shortcuts">
-                  <ShortcutsPopover />
-                </DraggableToolbarItem>
-              );
-            }
-            return (
-              <DraggableToolbarItem key="settings" id="settings">
-                <Suspense fallback={null}>
-                  <SettingsDialog
-                    activeUser={activeUser}
-                    users={users}
-                    onSelectUser={handleSelectUser}
-                    pomodoroSoundEnabled={pomodoroSoundEnabled}
-                    onTogglePomodoroSound={handleTogglePomodoroSound}
-                    metronomeSound={metronomeSound}
-                    onChangeMetronomeSound={handleChangeMetronomeSound}
-                    metronomeVolume={metronomeVolume}
-                    onChangeMetronomeVolume={handleChangeMetronomeVolume}
-                    cardGap={cardGap}
-                    onChangeCardGap={handleChangeCardGap}
-                    particlesMode={particlesMode}
-                    onChangeParticlesMode={handleChangeParticlesMode}
-                    borderGlowEnabled={borderGlowEnabled}
-                    onToggleBorderGlow={handleToggleBorderGlow}
-                    appTheme={appTheme}
-                    onChangeAppTheme={handleChangeAppTheme}
-                    fontScale={fontScale}
-                    onChangeFontScale={handleChangeFontScale}
-                    onExportDb={handleExportDb}
-                    onImportDb={handleImportDb}
-                  />
-                </Suspense>
-              </DraggableToolbarItem>
-            );
-          })}
-        </div>
-      </DndContext>
-      </>
+          }
+        />
       )}
 
       <MidiSoundDrawer
