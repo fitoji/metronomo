@@ -96,18 +96,16 @@ export function useRepertoire(activeUser: string) {
 
   const handleDeleteRepertoireList = useCallback(
     (listId: string) => {
-      setRepertoireLists((prev) => {
-        if (prev.length <= 1) return prev;
-        const next = prev.filter((list) => list.id !== listId);
-        writeRepertoireLists(activeUser, next);
-        if (activeRepertoireListId === listId && next[0]) {
-          setActiveRepertoireListId(next[0].id);
-          writeActiveRepertoireListId(activeUser, next[0].id);
-        }
-        return next;
-      });
+      if (repertoireLists.length <= 1) return;
+      const next = repertoireLists.filter((list) => list.id !== listId);
+      setRepertoireLists(next);
+      writeRepertoireLists(activeUser, next);
+      if (activeRepertoireListId === listId && next[0]) {
+        setActiveRepertoireListId(next[0].id);
+        writeActiveRepertoireListId(activeUser, next[0].id);
+      }
     },
-    [activeRepertoireListId, activeUser]
+    [activeRepertoireListId, activeUser, repertoireLists]
   );
 
   const addRepertoirePreset = useCallback(

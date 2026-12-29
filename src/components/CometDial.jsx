@@ -184,7 +184,9 @@ export default function CometDial({
     }
     L.raf = moving ? requestAnimationFrame(tick) : 0;
   };
-  paintRef.current = paint;
+  useEffect(() => {
+    paintRef.current = paint;
+  });
 
   const localPoint = (cx, cy) => {
     const b = svgRef.current.getBoundingClientRect();
@@ -234,7 +236,9 @@ export default function CometDial({
     commit(to, true, { velocity: v, bounce });
     launch(to, bounce, v);
   };
-  live.current = { move, up };
+  useEffect(() => {
+    live.current = { move, up };
+  });
 
   const down = e => {
     if (disabled || grip.current || e.button > 0) return;

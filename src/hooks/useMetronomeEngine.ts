@@ -61,32 +61,35 @@ export function useMetronomeEngine({
 
   const audioCtxRef = useRef<AudioContext | null>(null);
   const playingRef = useRef(false);
-  const isMutedRef = useRef(false);
-  isMutedRef.current = isMuted;
+  const isMutedRef = useRef(isMuted);
   const beatAccentsRef = useRef<BeatAccent[]>(beatAccents);
-  beatAccentsRef.current = beatAccents;
   const gapPatternRef = useRef<GapPattern>(gapPattern);
-  gapPatternRef.current = gapPattern;
   const isCountingInRef = useRef(false);
   const metronomeSoundRef = useRef(metronomeSound);
-  metronomeSoundRef.current = metronomeSound;
   const metronomeVolumeRef = useRef(metronomeVolume);
-  metronomeVolumeRef.current = metronomeVolume;
   const pomodoroSoundEnabledRef = useRef(pomodoroSoundEnabled);
-  pomodoroSoundEnabledRef.current = pomodoroSoundEnabled;
   const timeSignatureRef = useRef<TimeSignature>('4/4');
   const bpmRef = useRef<number>(120);
   const tapTimestampsRef = useRef<number[]>([]);
   const scheduledOscillatorsRef = useRef<Set<AudioScheduledSourceNode>>(new Set());
   const visualTimersRef = useRef<Set<number>>(new Set());
   const onBeatTargetRef = useRef(onBeatTarget);
-  onBeatTargetRef.current = onBeatTarget;
   const onBeforeStartRef = useRef(onBeforeStart);
-  onBeforeStartRef.current = onBeforeStart;
   const onAfterStopRef = useRef(onAfterStop);
-  onAfterStopRef.current = onAfterStop;
   const onCountInCompleteRef = useRef(onCountInComplete);
-  onCountInCompleteRef.current = onCountInComplete;
+
+  useEffect(() => {
+    isMutedRef.current = isMuted;
+    beatAccentsRef.current = beatAccents;
+    gapPatternRef.current = gapPattern;
+    metronomeSoundRef.current = metronomeSound;
+    metronomeVolumeRef.current = metronomeVolume;
+    pomodoroSoundEnabledRef.current = pomodoroSoundEnabled;
+    onBeatTargetRef.current = onBeatTarget;
+    onBeforeStartRef.current = onBeforeStart;
+    onAfterStopRef.current = onAfterStop;
+    onCountInCompleteRef.current = onCountInComplete;
+  });
 
   const clearScheduledClicks = useCallback(() => {
     for (const osc of scheduledOscillatorsRef.current) {
@@ -194,8 +197,11 @@ export function useMetronomeEngine({
 
   const { isPlaying, bpm, timeSignature, start, stop, changeBpm, changeTimeSignature } =
     useMetronome(handleTick);
-  timeSignatureRef.current = timeSignature;
-  bpmRef.current = bpm;
+
+  useEffect(() => {
+    timeSignatureRef.current = timeSignature;
+    bpmRef.current = bpm;
+  }, [timeSignature, bpm]);
 
   useEffect(() => {
     return () => {
@@ -267,12 +273,10 @@ export function useMetronomeEngine({
   }, []);
 
   const handleCycleGapPattern = useCallback(() => {
-    setGapPattern((prev) => {
-      const next = nextGapPattern(prev);
-      if (next === 0) setIsGapActive(false);
-      return next;
-    });
-  }, []);
+    const next = nextGapPattern(gapPattern);
+    setGapPattern(next);
+    if (next === 0) setIsGapActive(false);
+  }, [gapPattern]);
 
   const handleTapTempo = useCallback(() => {
     if (isPlaying) return;
@@ -317,13 +321,16 @@ export function useMetronomeEngine({
     toggleMute,
     stepScale,
   });
-  shortcutsRef.current = {
-    isPlaying,
-    handlePlayStop,
-    handleTapTempo,
-    toggleMute,
-    stepScale,
-  };
+
+  useEffect(() => {
+    shortcutsRef.current = {
+      isPlaying,
+      handlePlayStop,
+      handleTapTempo,
+      toggleMute,
+      stepScale,
+    };
+  }, [isPlaying, handlePlayStop, handleTapTempo, toggleMute, stepScale]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

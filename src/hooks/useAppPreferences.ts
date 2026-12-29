@@ -268,50 +268,44 @@ export function useAppPreferences() {
   }, []);
 
   const toggleMinimizePresets = useCallback(() => {
-    setPresetsMinimized((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem(PRESETS_MINIMIZED_STORAGE_KEY, next ? '1' : '0');
-      } catch {
-        // Ignore storage failures in restricted contexts.
-      }
-      void setUserSetting('presetsMinimized', next).catch(() => undefined);
-      return next;
-    });
-  }, []);
+    const next = !presetsMinimized;
+    setPresetsMinimized(next);
+    try {
+      window.localStorage.setItem(PRESETS_MINIMIZED_STORAGE_KEY, next ? '1' : '0');
+    } catch {
+      // Ignore storage failures in restricted contexts.
+    }
+    void setUserSetting('presetsMinimized', next).catch(() => undefined);
+  }, [presetsMinimized]);
 
   const toggleMinimizeCard = useCallback((id: CardId) => {
-    setMinimizedCards((prev) => {
-      const next = { ...prev, [id]: !prev[id] };
-      try {
-        window.localStorage.setItem(MINIMIZED_CARDS_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // Ignore storage failures in restricted contexts.
-      }
-      void setUserSetting('minimizedCards', next).catch(() => undefined);
-      return next;
-    });
-  }, []);
+    const next = { ...minimizedCards, [id]: !minimizedCards[id] };
+    setMinimizedCards(next);
+    try {
+      window.localStorage.setItem(MINIMIZED_CARDS_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage failures in restricted contexts.
+    }
+    void setUserSetting('minimizedCards', next).catch(() => undefined);
+  }, [minimizedCards]);
 
   const handleToolbarDragEnd = useCallback((event: DragEndEvent) => {
     const { active, over } = event;
     if (!over || active.id === over.id) return;
-    setToolbarOrder((prev) => {
-      const oldIndex = prev.indexOf(active.id as ToolbarButtonId);
-      const newIndex = prev.indexOf(over.id as ToolbarButtonId);
-      if (oldIndex === -1 || newIndex === -1) return prev;
-      const next = [...prev];
-      const [moved] = next.splice(oldIndex, 1);
-      next.splice(newIndex, 0, moved);
-      try {
-        window.localStorage.setItem(TOOLBAR_ORDER_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // Ignore storage failures in restricted contexts.
-      }
-      void setUserSetting('toolbarOrder', next).catch(() => undefined);
-      return next;
-    });
-  }, []);
+    const oldIndex = toolbarOrder.indexOf(active.id as ToolbarButtonId);
+    const newIndex = toolbarOrder.indexOf(over.id as ToolbarButtonId);
+    if (oldIndex === -1 || newIndex === -1) return;
+    const next = [...toolbarOrder];
+    const [moved] = next.splice(oldIndex, 1);
+    next.splice(newIndex, 0, moved);
+    setToolbarOrder(next);
+    try {
+      window.localStorage.setItem(TOOLBAR_ORDER_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage failures in restricted contexts.
+    }
+    void setUserSetting('toolbarOrder', next).catch(() => undefined);
+  }, [toolbarOrder]);
 
   return {
     countInEnabled,

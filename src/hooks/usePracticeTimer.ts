@@ -51,9 +51,12 @@ export function usePracticeTimer(options: UsePracticeTimerOptions = {}) {
   const sessionIdRef = useRef<number | null>(null);
 
   const onSaveSessionRef = useRef(options.onSaveSession);
-  onSaveSessionRef.current = options.onSaveSession;
   const onCompleteRef = useRef(options.onComplete);
-  onCompleteRef.current = options.onComplete;
+
+  useEffect(() => {
+    onSaveSessionRef.current = options.onSaveSession;
+    onCompleteRef.current = options.onComplete;
+  }, [options.onSaveSession, options.onComplete]);
 
   const hydrateSummary = useCallback((summary: PracticeSummary) => {
     setBaseSummary(summary);

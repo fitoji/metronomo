@@ -61,7 +61,10 @@ export function useCardLayout(
 ): UseCardLayoutResult {
   const safeGap = clampCardGap(cardGap);
   const safeGapRef = useRef(safeGap);
-  safeGapRef.current = safeGap;
+
+  useEffect(() => {
+    safeGapRef.current = safeGap;
+  }, [safeGap]);
 
   const cardElementsRef = useRef<Record<CardId, HTMLElement | null>>({
     metronome: null,

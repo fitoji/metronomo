@@ -106,7 +106,14 @@ export function useMidiInput(
   const activePortRef = useRef<MIDIInput | null>(null);
   const incomingBankRef = useRef<{ msb: number; lsb: number }>({ msb: 0, lsb: 0 });
   const onMidiEventRef = useRef(options.onMidiEvent);
-  onMidiEventRef.current = options.onMidiEvent;
+  const selectedInputIdRef = useRef(selectedInputId);
+  const selectedOutputIdRef = useRef(selectedOutputId);
+
+  useEffect(() => {
+    onMidiEventRef.current = options.onMidiEvent;
+    selectedInputIdRef.current = selectedInputId;
+    selectedOutputIdRef.current = selectedOutputId;
+  });
 
   const detachActivePort = useCallback(() => {
     if (activePortRef.current) {
@@ -121,29 +128,33 @@ export function useMidiInput(
     setInputs(nextInputs);
     setOutputs(nextOutputs);
 
-    let resolvedInputId: string | null = null;
-    setSelectedInputId((current) => {
-      if (current && nextInputs.some((d) => d.id === current && d.state === 'connected')) {
-        resolvedInputId = current;
-        return current;
-      }
+    const currentInputId = selectedInputIdRef.current;
+    let resolvedInputId: string | null;
+    if (currentInputId && nextInputs.some((d) => d.id === currentInputId && d.state === 'connected')) {
+      resolvedInputId = currentInputId;
+    } else {
       const connected = nextInputs.find((d) => d.state === 'connected');
       resolvedInputId = connected ? connected.id : nextInputs[0]?.id ?? null;
-      return resolvedInputId;
-    });
+    }
+    setSelectedInputId(resolvedInputId);
 
-    setSelectedOutputId((current) => {
-      if (current && nextOutputs.some((d) => d.id === current && d.state === 'connected')) {
-        return current;
-      }
+    const currentOutputId = selectedOutputIdRef.current;
+    let resolvedOutputId: string | null;
+    if (currentOutputId && nextOutputs.some((d) => d.id === currentOutputId && d.state === 'connected')) {
+      resolvedOutputId = currentOutputId;
+    } else {
       const matchedInput = nextInputs.find((d) => d.id === resolvedInputId);
       const sameName = matchedInput
         ? nextOutputs.find((d) => d.name === matchedInput.name && d.state === 'connected')
         : undefined;
-      if (sameName) return sameName.id;
-      const connectedOut = nextOutputs.find((d) => d.state === 'connected');
-      return connectedOut ? connectedOut.id : nextOutputs[0]?.id ?? null;
-    });
+      if (sameName) {
+        resolvedOutputId = sameName.id;
+      } else {
+        const connectedOut = nextOutputs.find((d) => d.state === 'connected');
+        resolvedOutputId = connectedOut ? connectedOut.id : nextOutputs[0]?.id ?? null;
+      }
+    }
+    setSelectedOutputId(resolvedOutputId);
   }, []);
 
   const connect = useCallback(async () => {

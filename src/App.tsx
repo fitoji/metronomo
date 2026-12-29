@@ -198,7 +198,9 @@ function App() {
     onComplete: playPomodoroChime,
   });
   const { hydrateSummary } = practice;
-  onCountInCompleteRef.current = practice.start;
+  useEffect(() => {
+    onCountInCompleteRef.current = practice.start;
+  }, [practice.start]);
 
   const handleStartPractice = useCallback(() => {
     metronome.handleStartPractice(practice.status, practice.start);
@@ -285,21 +287,23 @@ function App() {
       evaluateOnset(event.timestamp);
     },
   });
-  onAfterStopRef.current = (stoppedBpm: number) => {
-    if (midi.status !== 'connected') return;
-    const summary = getSessionSummaryForSave();
-    if (!summary) return;
-    void saveMidiSession({
-      bpm: stoppedBpm,
-      avgOffsetMs: summary.avgOffsetMs,
-      stdDevMs: summary.stdDevMs,
-      accuracyPct: summary.accuracyPct,
-      notesEvaluated: summary.evaluatedCount,
-    })
-      .then(() => listMidiSessions(30))
-      .then((rows) => setMidiStats(computeMidiStats(rows)))
-      .catch(() => undefined);
-  };
+  useEffect(() => {
+    onAfterStopRef.current = (stoppedBpm: number) => {
+      if (midi.status !== 'connected') return;
+      const summary = getSessionSummaryForSave();
+      if (!summary) return;
+      void saveMidiSession({
+        bpm: stoppedBpm,
+        avgOffsetMs: summary.avgOffsetMs,
+        stdDevMs: summary.stdDevMs,
+        accuracyPct: summary.accuracyPct,
+        notesEvaluated: summary.evaluatedCount,
+      })
+        .then(() => listMidiSessions(30))
+        .then((rows) => setMidiStats(computeMidiStats(rows)))
+        .catch(() => undefined);
+    };
+  }, [midi.status, getSessionSummaryForSave]);
   const [midiCardVisible, setMidiCardVisible] = useState(false);
   const [soundDrawerOpen, setSoundDrawerOpen] = useState(false);
   const {

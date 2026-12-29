@@ -22,7 +22,10 @@ export function useMetronome(onTick: (event: BeatEvent) => void) {
 
   const workerRef = useRef<Worker | null>(null);
   const onTickRef = useRef(onTick);
-  onTickRef.current = onTick;
+
+  useEffect(() => {
+    onTickRef.current = onTick;
+  }, [onTick]);
 
   useEffect(() => {
     const worker = new MetronomeWorker();

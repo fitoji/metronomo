@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   evaluateNoteOnset,
   shouldClusterOnset,
@@ -19,7 +19,6 @@ export function useMidiRhythmEval() {
 
   const [rhythmGridMode, setRhythmGridMode] = useState<RhythmGridMode>('main');
   const rhythmGridModeRef = useRef<RhythmGridMode>(rhythmGridMode);
-  rhythmGridModeRef.current = rhythmGridMode;
 
   const [midiCalibrationOffsetMs, setMidiCalibrationOffsetMs] = useState<number>(() => {
     try {
@@ -31,7 +30,14 @@ export function useMidiRhythmEval() {
     }
   });
   const midiCalibrationOffsetRef = useRef(midiCalibrationOffsetMs);
-  midiCalibrationOffsetRef.current = midiCalibrationOffsetMs;
+
+  useEffect(() => {
+    rhythmGridModeRef.current = rhythmGridMode;
+  }, [rhythmGridMode]);
+
+  useEffect(() => {
+    midiCalibrationOffsetRef.current = midiCalibrationOffsetMs;
+  }, [midiCalibrationOffsetMs]);
 
   const [lastRhythmEval, setLastRhythmEval] = useState<RhythmEvaluation | null>(null);
   const [rhythmStats, setRhythmStats] = useState<RhythmSessionStats>(() =>

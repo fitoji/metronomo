@@ -48,19 +48,17 @@ export function useStudioWorkspaceState(isDesktop: boolean) {
   }, []);
 
   const handleToggleStudioPanel = useCallback((panelId: StudioPanelId) => {
-    setStudioPanels((prev) => {
-      const exists = prev.includes(panelId);
-      if (exists && prev.length === 1) return prev;
-      const next = normalizeStudioPanels(
-        exists ? prev.filter((id) => id !== panelId) : [...prev, panelId]
-      );
-      const matched = matchStudioPreset(next);
-      setStudioPreset(matched);
-      writeStoredStudioPanels(next);
-      writeStoredStudioPreset(matched);
-      return next;
-    });
-  }, []);
+    const exists = studioPanels.includes(panelId);
+    if (exists && studioPanels.length === 1) return;
+    const next = normalizeStudioPanels(
+      exists ? studioPanels.filter((id) => id !== panelId) : [...studioPanels, panelId]
+    );
+    const matched = matchStudioPreset(next);
+    setStudioPanels(next);
+    setStudioPreset(matched);
+    writeStoredStudioPanels(next);
+    writeStoredStudioPreset(matched);
+  }, [studioPanels]);
 
   const handleTogglePianoDockCollapsed = useCallback(() => {
     setPianoDockCollapsed((prev) => {
