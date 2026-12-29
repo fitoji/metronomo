@@ -1,6 +1,6 @@
 export type WorkspaceMode = 'free' | 'studio';
-export type StudioPanelId = 'metronome' | 'pomodoro' | 'repertoire' | 'sync';
-export type StudioPresetId = 'focus' | 'session' | 'piano';
+export type StudioPanelId = 'metronome' | 'score' | 'pomodoro' | 'repertoire' | 'sync';
+export type StudioPresetId = 'focus' | 'reading' | 'session' | 'piano';
 export type PianoDockSize = 'sm' | 'md' | 'lg';
 
 export const WORKSPACE_MODE_STORAGE_KEY = 'metronomo:workspace-mode:v1';
@@ -11,6 +11,7 @@ export const PIANO_HEIGHT_STORAGE_KEY = 'metronomo:studio-piano-height:v1';
 
 export const STUDIO_PANEL_ORDER: readonly StudioPanelId[] = [
   'metronome',
+  'score',
   'pomodoro',
   'repertoire',
   'sync',
@@ -18,6 +19,7 @@ export const STUDIO_PANEL_ORDER: readonly StudioPanelId[] = [
 
 export const STUDIO_PANEL_LABELS: Record<StudioPanelId, string> = {
   metronome: 'Metrónomo',
+  score: 'Atril',
   pomodoro: 'Pomodoro',
   repertoire: 'Repertorio',
   sync: 'Sync',
@@ -29,6 +31,7 @@ export const STUDIO_PRESETS: readonly {
   panels: readonly StudioPanelId[];
 }[] = [
   { id: 'focus', label: 'Enfoque', panels: ['metronome'] },
+  { id: 'reading', label: 'Lectura', panels: ['metronome', 'score'] },
   { id: 'session', label: 'Sesión', panels: ['metronome', 'pomodoro', 'repertoire'] },
   { id: 'piano', label: 'Piano y Ritmo', panels: ['metronome', 'sync'] },
 ];
@@ -107,7 +110,7 @@ export function writeStoredStudioPanels(panels: readonly StudioPanelId[]): void 
 export function readStoredStudioPreset(): StudioPresetId | null {
   try {
     const raw = window.localStorage.getItem(STUDIO_PRESET_STORAGE_KEY);
-    if (raw === 'focus' || raw === 'session' || raw === 'piano') return raw;
+    if (raw === 'focus' || raw === 'reading' || raw === 'session' || raw === 'piano') return raw;
     return 'session';
   } catch {
     return 'session';

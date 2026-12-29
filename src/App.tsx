@@ -21,6 +21,7 @@ import { MidiRhythmPanel } from '@/components/MidiRhythmPanel';
 import { MidiSoundDrawer } from '@/components/MidiSoundDrawer';
 import ParticleRays from '@/components/ParticleRays';
 import { PomodoroPanel } from '@/components/PomodoroPanel';
+import { ScoreStaffPanel } from '@/components/ScoreStaffPanel';
 import { StudioWorkspace } from '@/components/StudioWorkspace';
 import { TempoPresets } from '@/components/TempoPresets';
 import { ShortcutsPopover } from '@/components/ShortcutsPopover';
@@ -1538,6 +1539,12 @@ function App() {
                   variant="studio"
                 />
               </div>
+            ),
+            score: (
+              <ScoreStaffPanel
+                pressedNotes={midi.keyboard.pressedNotes}
+                sustainedNotes={midi.keyboard.sustainedNotes}
+              />
             ),
             pomodoro: (
               <div className="space-y-3">

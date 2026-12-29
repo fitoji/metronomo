@@ -27,8 +27,9 @@ describe('workspace helpers', () => {
     expect(normalizeStudioPanels([])).toEqual(['metronome']);
   });
 
-  test('matchStudioPreset detects focus, session, piano, and custom combinations', () => {
+  test('matchStudioPreset detects focus, reading, session, piano, and custom combinations', () => {
     expect(matchStudioPreset(['metronome'])).toBe('focus');
+    expect(matchStudioPreset(['score', 'metronome'])).toBe('reading');
     expect(matchStudioPreset(['repertoire', 'metronome', 'pomodoro'])).toBe('session');
     expect(matchStudioPreset(['sync', 'metronome'])).toBe('piano');
     expect(matchStudioPreset(['metronome', 'pomodoro'])).toBeNull();

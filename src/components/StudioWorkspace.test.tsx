@@ -91,6 +91,7 @@ describe('StudioWorkspace', () => {
         }}
         panels={{
           metronome: <div>Metrónomo mock</div>,
+          score: <div>Atril mock</div>,
           pomodoro: <div>Pomodoro mock</div>,
           repertoire: <div>Repertorio mock</div>,
           sync: <div>Sync mock</div>,

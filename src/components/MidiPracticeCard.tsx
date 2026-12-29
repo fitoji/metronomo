@@ -6,6 +6,7 @@ import { AlertTriangle, Music2, PanelBottom, Piano, Plug, PlugZap, RotateCcw, Sl
 import { CardSurface } from '@/components/CardSurface';
 import { MidiRhythmPanel } from '@/components/MidiRhythmPanel';
 import { PianoKeyboard } from '@/components/PianoKeyboard';
+import { ScoreStaffPanel } from '@/components/ScoreStaffPanel';
 import { usePianoViewport, type UsePianoViewportResult } from '@/hooks/usePianoViewport';
 import { detectChord, type DetectedChord } from '@/lib/chords';
 import { midiNumberToNoteName } from '@/lib/midi';
@@ -33,6 +34,18 @@ interface MidiPracticeCardProps {
   onDockToStudio?: () => void;
   borderGlowEnabled?: boolean;
   viewport?: UsePianoViewportResult;
+}
+
+type MidiCardView = 'keyboard' | 'score' | 'both';
+const MIDI_CARD_VIEW_STORAGE_KEY = 'metronomo:midi-card-view:v1';
+
+function readStoredMidiCardView(): MidiCardView {
+  try {
+    const raw = window.localStorage.getItem(MIDI_CARD_VIEW_STORAGE_KEY);
+    return raw === 'score' || raw === 'both' ? raw : 'keyboard';
+  } catch {
+    return 'keyboard';
+  }
 }
 
 export function MidiPracticeCard({
@@ -66,6 +79,16 @@ export function MidiPracticeCard({
   const soundingKey = soundingNotes.join(',');
 
   const [chord, setChord] = useState<DetectedChord | null>(null);
+  const [cardView, setCardView] = useState<MidiCardView>(readStoredMidiCardView);
+
+  const handleChangeCardView = (next: MidiCardView) => {
+    setCardView(next);
+    try {
+      window.localStorage.setItem(MIDI_CARD_VIEW_STORAGE_KEY, next);
+    } catch {
+      // Ignore storage errors.
+    }
+  };
   const pressedNoteNumbers = pressedNotes.map((n) => n.note);
   const internalViewport = usePianoViewport({
     pressedNotes: pressedNoteNumbers,
@@ -229,7 +252,44 @@ export function MidiPracticeCard({
             )}
 
             <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <ToggleGroup
+                  value={[cardView]}
+                  onValueChange={(vals) => {
+                    const next = vals[0];
+                    if (next === 'keyboard' || next === 'score' || next === 'both') {
+                      handleChangeCardView(next);
+                    }
+                  }}
+                  deselectable={false}
+                  aria-label="Vista del piano MIDI"
+                  className="inline-flex items-center rounded-xl border border-stone-800 bg-stone-950/70 p-0.5"
+                >
+                  <Toggle
+                    value="keyboard"
+                    aria-label="Ver solo teclado"
+                    className="rounded-lg px-2 py-1 text-[11px] font-medium text-stone-400 transition-colors hover:text-stone-200 data-[pressed]:bg-amber-400/20 data-[pressed]:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+                  >
+                    Teclado
+                  </Toggle>
+                  <Toggle
+                    value="score"
+                    aria-label="Ver solo atril"
+                    className="rounded-lg px-2 py-1 text-[11px] font-medium text-stone-400 transition-colors hover:text-stone-200 data-[pressed]:bg-amber-400/20 data-[pressed]:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+                  >
+                    Atril
+                  </Toggle>
+                  <Toggle
+                    value="both"
+                    aria-label="Ver atril y teclado"
+                    className="rounded-lg px-2 py-1 text-[11px] font-medium text-stone-400 transition-colors hover:text-stone-200 data-[pressed]:bg-amber-400/20 data-[pressed]:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+                  >
+                    Ambos
+                  </Toggle>
+                </ToggleGroup>
+
+                {cardView !== 'score' && (
+                <div className="flex items-center gap-2">
                 <ToggleGroup
                   value={[String(keySpan)]}
                   onValueChange={(vals) => {
@@ -266,16 +326,30 @@ export function MidiPracticeCard({
                     </Switch>
                   </label>
                 )}
+                </div>
+                )}
               </div>
 
-              <PianoKeyboard
-                pressedNotes={midi.keyboard.pressedNotes}
-                sustainedNotes={midi.keyboard.sustainedNotes}
-                startNote={windowStart}
-                endNote={endNote}
-                span={keySpan}
-                onChangeWindowStart={handleManualWindowStart}
-              />
+              {(cardView === 'score' || cardView === 'both') && (
+                <div className="rounded-2xl border border-stone-800/80 bg-stone-950/50">
+                  <ScoreStaffPanel
+                    pressedNotes={midi.keyboard.pressedNotes}
+                    sustainedNotes={midi.keyboard.sustainedNotes}
+                    compact
+                  />
+                </div>
+              )}
+
+              {(cardView === 'keyboard' || cardView === 'both') && (
+                <PianoKeyboard
+                  pressedNotes={midi.keyboard.pressedNotes}
+                  sustainedNotes={midi.keyboard.sustainedNotes}
+                  startNote={windowStart}
+                  endNote={endNote}
+                  span={keySpan}
+                  onChangeWindowStart={handleManualWindowStart}
+                />
+              )}
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 min-h-7">
