@@ -1,6 +1,10 @@
 import type { ReactNode } from 'react';
 import { CardSurface } from '@/components/CardSurface';
-import { PianoDock, type PianoDockProps } from '@/components/PianoDock';
+import {
+  getPianoDockReserveHeight,
+  PianoDock,
+  type PianoDockProps,
+} from '@/components/PianoDock';
 import { StudioTopBar, type StudioTopBarProps } from '@/components/StudioTopBar';
 import { STUDIO_PANEL_ORDER, type StudioPanelId } from '@/lib/workspace';
 import { cn } from '@/lib/utils';
@@ -35,6 +39,11 @@ export function StudioWorkspace({
     orderedActive.includes('metronome') &&
     orderedActive.includes('score');
 
+  const reserveBottomPx = getPianoDockReserveHeight(
+    pianoDock.collapsed,
+    pianoDock.dockSize
+  );
+
   return (
     <div
       data-testid="studio-workspace"
@@ -42,7 +51,10 @@ export function StudioWorkspace({
     >
       <StudioTopBar {...topBar} />
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-2 lg:flex lg:items-stretch lg:justify-center lg:overflow-hidden lg:p-3">
+      <div
+        style={{ paddingBottom: reserveBottomPx + 12 }}
+        className="min-h-0 flex-1 overflow-y-auto p-2 lg:flex lg:items-stretch lg:justify-center lg:overflow-hidden lg:p-3"
+      >
         <CardSurface
           borderGlowEnabled={borderGlowEnabled}
           borderRadius={20}

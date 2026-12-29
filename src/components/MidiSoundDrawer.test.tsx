@@ -68,7 +68,7 @@ describe('MidiSoundDrawer', () => {
     expect(container.firstChild).toBeNull();
   });
 
-  test('renders as non-modal complementary aside and closes on Escape', async () => {
+  test('renders as non-modal ui-sdk Drawer and closes on Escape', async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
     const soundState = createMockSoundState();
@@ -89,10 +89,9 @@ describe('MidiSoundDrawer', () => {
       />
     );
 
-    const drawer = screen.getByRole('complementary', {
-      name: 'Control de sonido Roland FP-30X',
-    });
+    const drawer = screen.getByTestId('midi-sound-drawer');
     expect(drawer).toBeTruthy();
+    expect(drawer.getAttribute('aria-modal')).not.toBe('true');
 
     await user.click(screen.getByRole('button', { name: 'Restaurar controladores MIDI' }));
     expect(soundState.resetSoundControllers).toHaveBeenCalledTimes(1);
