@@ -327,7 +327,10 @@ export function RepertoireCard({
                           min={MIN_BPM}
                           max={MAX_BPM}
                           value={editItemBpm}
-                          onChange={(e) => setEditItemBpm(Number(e.target.value))}
+                          onChange={(e) => {
+                            const parsed = Number(e.target.value);
+                            if (Number.isFinite(parsed)) setEditItemBpm(parsed);
+                          }}
                           aria-label={`Editar BPM de ${preset.name}`}
                           className="h-7 w-16 rounded-lg border border-stone-700 bg-stone-950 px-2 text-xs text-stone-100 tabular-nums focus:border-amber-400/50 focus:outline-none"
                         />

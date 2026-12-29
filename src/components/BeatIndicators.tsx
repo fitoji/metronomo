@@ -44,7 +44,7 @@ export function BeatIndicators({
 
     return (
       <Button
-        key={index}
+        key={`beat-${timeSignature}-${index}`}
         data-beat={index}
         data-accent={accent}
         onClick={() => onCycleAccent(index)}

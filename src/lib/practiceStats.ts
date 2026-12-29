@@ -37,25 +37,29 @@ function shiftDays(date: Date, delta: number): Date {
   return copy;
 }
 
+const DAY_LABEL_FORMATTER = new Intl.DateTimeFormat('es-ES', {
+  day: 'numeric',
+  month: 'short',
+});
+
+const START_TIME_FORMATTER = new Intl.DateTimeFormat('es-ES', {
+  hour: '2-digit',
+  minute: '2-digit',
+});
+
 function formatDayLabel(dateKey: string, todayKey: string, yesterdayKey: string): string {
   if (dateKey === todayKey) return 'Hoy';
   if (dateKey === yesterdayKey) return 'Ayer';
 
   const [year, month, day] = dateKey.split('-').map(Number);
   const date = new Date(year, (month ?? 1) - 1, day ?? 1);
-  return new Intl.DateTimeFormat('es-ES', {
-    day: 'numeric',
-    month: 'short',
-  }).format(date);
+  return DAY_LABEL_FORMATTER.format(date);
 }
 
 export function formatStartTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '--:--';
-  return new Intl.DateTimeFormat('es-ES', {
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(date);
+  return START_TIME_FORMATTER.format(date);
 }
 
 export function computePracticeStats(

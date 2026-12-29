@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence, domAnimation, LazyMotion, m, useReducedMotion } from 'motion/react';
 import type { DragEndEvent } from '@dnd-kit/core';
 import { FreeModeCanvas } from '@/components/FreeModeCanvas';
 import { MetronomePanel } from '@/components/MetronomePanel';
@@ -503,6 +503,7 @@ function App() {
   );
 
   return (
+    <LazyMotion features={domAnimation}>
     <main
       ref={containerRef}
       className={cn(
@@ -663,7 +664,7 @@ function App() {
                 </div>
                 <AnimatePresence initial={false}>
                   {showStats && (
-                    <motion.div
+                    <m.div
                       key="studio-practice-stats"
                       initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, x: -12 }}
                       animate={shouldReduceMotion ? { opacity: 1 } : { opacity: 1, x: 0 }}
@@ -682,7 +683,7 @@ function App() {
                           embedded
                         />
                       </Suspense>
-                    </motion.div>
+                    </m.div>
                   )}
                 </AnimatePresence>
               </div>
@@ -826,6 +827,7 @@ function App() {
         />
       </Suspense>
     </main>
+    </LazyMotion>
   );
 }
 

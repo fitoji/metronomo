@@ -1,5 +1,5 @@
 import { lazy, Suspense, type ReactNode } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, m } from 'motion/react';
 import {
   DndContext,
   KeyboardSensor,
@@ -16,10 +16,8 @@ import { Download, PanelTop, Pause, Piano, Play, RefreshCw, RotateCcw, Square, T
 import { CardSurface } from '@/components/CardSurface';
 import { DraggableCard } from '@/components/DraggableCard';
 import { freePositionCoordinates } from '@/lib/dragCoordinates';
-import {
-  DraggableToolbarItem,
-  type ToolbarButtonId,
-} from '@/components/DraggableToolbarItem';
+import { DraggableToolbarItem } from '@/components/DraggableToolbarItem';
+import type { ToolbarButtonId } from '@/lib/toolbar';
 import Magnet from '@/components/Magnet';
 import { MetronomePanel } from '@/components/MetronomePanel';
 import { PomodoroPanel } from '@/components/PomodoroPanel';
@@ -423,7 +421,7 @@ export function FreeModeCanvas({
           </CardSurface>
           <AnimatePresence initial={false}>
             {showStats && (
-              <motion.div
+              <m.div
                 key="practice-stats-card"
                 initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, x: -12, scale: 0.98 }}
                 animate={shouldReduceMotion ? { opacity: 1 } : { opacity: 1, x: 0, scale: 1 }}
@@ -442,7 +440,7 @@ export function FreeModeCanvas({
                     onImportDb={onImportDb}
                   />
                 </Suspense>
-              </motion.div>
+              </m.div>
             )}
           </AnimatePresence>
         </DraggableCard>

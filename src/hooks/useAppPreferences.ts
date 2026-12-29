@@ -3,7 +3,7 @@ import type { DragEndEvent } from '@dnd-kit/core';
 import {
   DEFAULT_TOOLBAR_ORDER,
   type ToolbarButtonId,
-} from '@/components/DraggableToolbarItem';
+} from '@/lib/toolbar';
 import { CARD_GAP_PX, clampCardGap, type CardId } from '@/lib/layout';
 import {
   DEFAULT_METRONOME_SOUND,

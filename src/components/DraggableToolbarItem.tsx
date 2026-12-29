@@ -2,9 +2,7 @@ import { useCallback, type CSSProperties, type ReactNode } from 'react';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
 import { CSS } from '@dnd-kit/utilities';
 import { cn } from '@/lib/utils';
-
-export const DEFAULT_TOOLBAR_ORDER = ['install', 'reorder', 'shortcuts', 'settings'] as const;
-export type ToolbarButtonId = (typeof DEFAULT_TOOLBAR_ORDER)[number];
+import type { ToolbarButtonId } from '@/lib/toolbar';
 
 interface DraggableToolbarItemProps {
   id: ToolbarButtonId;

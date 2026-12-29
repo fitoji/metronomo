@@ -69,7 +69,8 @@ export default function CometDial({
   const headRef = useRef(null);
   const comet = useRef([]);
   const figure = useRef(null);
-  const target = useRef(clamp(value ?? defaultValue, min, max));
+  const [initialTarget] = useState(() => clamp(value ?? defaultValue, min, max));
+  const target = useRef(initialTarget);
   const grip = useRef(null);
   const unbind = useRef(null);
   const loop = useRef({ raf: 0, last: 0, v: 0, rPrev: null, text: '', valueText: '' });
