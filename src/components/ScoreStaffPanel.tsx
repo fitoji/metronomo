@@ -159,38 +159,47 @@ export function ScoreStaffPanel({
     >
       <div className="space-y-2">
         <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="min-w-0 flex-1">
+          <div
+            className={cn(
+              'min-w-[140px] flex-1 overflow-hidden',
+              compact ? 'h-11' : 'h-14 lg:h-[68px]'
+            )}
+          >
             {activeChord ? (
-              <div>
+              <div className="flex h-full flex-col justify-center">
                 <div
                   data-testid="score-active-chord"
                   className={cn(
-                    'font-bold leading-none tracking-tight text-amber-200 tabular-nums',
+                    'truncate font-bold leading-none tracking-tight text-amber-200 tabular-nums',
                     compact ? 'text-2xl' : 'text-4xl lg:text-5xl'
                   )}
                 >
                   {activeChord.symbol}
                 </div>
-                {activeChord.alternatives.length > 0 && (
-                  <p className="mt-1 text-[11px] text-amber-300/65">
-                    alt: {activeChord.alternatives.join(', ')}
-                  </p>
-                )}
+                <p className="mt-1 h-4 truncate text-[11px] leading-4 text-amber-300/65">
+                  {activeChord.alternatives.length > 0
+                    ? `alt: ${activeChord.alternatives.join(', ')}`
+                    : ''}
+                </p>
               </div>
             ) : noteLabels.length > 0 ? (
-              <div
-                data-testid="score-active-notes"
-                className={cn(
-                  'font-semibold leading-tight text-amber-200/90 tabular-nums',
-                  compact ? 'text-lg' : 'text-2xl'
-                )}
-              >
-                {noteLabels.slice(0, 4).join(' · ')}
+              <div className="flex h-full items-center">
+                <div
+                  data-testid="score-active-notes"
+                  className={cn(
+                    'truncate font-semibold leading-tight text-amber-200/90 tabular-nums',
+                    compact ? 'text-lg' : 'text-2xl'
+                  )}
+                >
+                  {noteLabels.slice(0, 4).join(' · ')}
+                </div>
               </div>
             ) : (
-              <p className="text-xs text-stone-500">
-                Toca notas o un acorde en tu piano...
-              </p>
+              <div className="flex h-full items-center">
+                <p className="truncate text-xs text-stone-500">
+                  Toca notas o un acorde en tu piano...
+                </p>
+              </div>
             )}
           </div>
 
@@ -284,13 +293,13 @@ export function ScoreStaffPanel({
           </div>
         </div>
 
-        <div className="flex min-h-6 items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+        <div className="flex h-6 items-center justify-between gap-2 overflow-hidden">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden whitespace-nowrap text-[11px]">
             {chordHistory.length > 0 && (
               <>
-                <span className="text-stone-500">Últimos:</span>
+                <span className="shrink-0 text-stone-500">Últimos:</span>
                 {chordHistory.map((sym, idx) => (
-                  <span key={`${sym}-${idx}`} className="inline-flex items-center gap-1.5">
+                  <span key={`${sym}-${idx}`} className="inline-flex shrink-0 items-center gap-1.5">
                     {idx > 0 && <span className="text-stone-600">→</span>}
                     <span
                       className={cn(
@@ -320,7 +329,12 @@ export function ScoreStaffPanel({
         </div>
       </div>
 
-      <div className="flex min-h-0 flex-1 items-center justify-center rounded-2xl border border-stone-800/80 bg-stone-950/65 px-2 py-2">
+      <div
+        className={cn(
+          'flex min-h-0 items-center justify-center rounded-2xl border border-stone-800/80 bg-stone-950/65 px-2 py-2',
+          compact ? 'h-[176px] flex-none' : 'flex-1'
+        )}
+      >
         <GrandStaffSvg
           clefMode={clefMode}
           trebleNotes={layout.treble}
@@ -333,11 +347,11 @@ export function ScoreStaffPanel({
       {showLabels && (
         <div
           data-testid="score-note-labels"
-          className="flex min-h-5 flex-wrap items-center justify-center gap-1.5 text-xs font-medium tabular-nums text-stone-300"
+          className="flex h-5 items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap text-xs font-medium tabular-nums text-stone-300"
         >
           {noteLabels.length > 0 ? (
             noteLabels.map((label, idx) => (
-              <span key={`${label}-${idx}`} className="inline-flex items-center gap-1.5">
+              <span key={`${label}-${idx}`} className="inline-flex shrink-0 items-center gap-1.5">
                 {idx > 0 && <span className="text-stone-600">·</span>}
                 <span>{label}</span>
               </span>
