@@ -7,11 +7,24 @@ import {
   SliderThumb,
   SliderTrack,
 } from '@ui-sdk/react/slider';
+import { Switch, SwitchThumb } from '@ui-sdk/react/switch';
+import { Toggle, ToggleGroup } from '@ui-sdk/react/toggle';
 import { AlertTriangle, BookmarkPlus, ChevronDown, Gauge, Music2, Piano, Plug, PlugZap, RotateCcw, Sliders, Star, Trash2 } from 'lucide-react';
 import BorderGlow from '@/components/BorderGlow';
 import { PianoKeyboard } from '@/components/PianoKeyboard';
 import { detectChord, type DetectedChord } from '@/lib/chords';
 import { midiNumberToNoteName } from '@/lib/midi';
+import {
+  clampPianoWindowStart,
+  computeAutoFollowWindowStart,
+  readStoredPianoAutoFollow,
+  readStoredPianoKeySpan,
+  readStoredPianoWindowStart,
+  writeStoredPianoAutoFollow,
+  writeStoredPianoKeySpan,
+  writeStoredPianoWindowStart,
+  type PianoKeySpan,
+} from '@/lib/pianoViewport';
 import {
   FP30X_TUNING_PRESETS,
   readStoredFavoriteToneIds,
@@ -118,6 +131,54 @@ export function MidiPracticeCard({
 
   const [chord, setChord] = useState<DetectedChord | null>(null);
   const [soundPanelOpen, setSoundPanelOpen] = useState(false);
+  const [keySpan, setKeySpan] = useState<PianoKeySpan>(() => readStoredPianoKeySpan());
+  const [autoFollow, setAutoFollow] = useState<boolean>(() => readStoredPianoAutoFollow());
+  const [windowStart, setWindowStart] = useState<number>(() =>
+    readStoredPianoWindowStart(readStoredPianoKeySpan())
+  );
+  const lastAutoJumpRef = useRef<number | null>(null);
+  const manualPauseUntilRef = useRef<number>(0);
+
+  const handleChangeKeySpan = (nextSpan: PianoKeySpan) => {
+    setKeySpan(nextSpan);
+    writeStoredPianoKeySpan(nextSpan);
+    const clamped = clampPianoWindowStart(windowStart, nextSpan);
+    setWindowStart(clamped);
+    writeStoredPianoWindowStart(clamped);
+  };
+
+  const handleChangeAutoFollow = (nextEnabled: boolean) => {
+    setAutoFollow(nextEnabled);
+    writeStoredPianoAutoFollow(nextEnabled);
+    manualPauseUntilRef.current = 0;
+  };
+
+  const handleManualWindowStart = (nextStart: number) => {
+    const clamped = clampPianoWindowStart(nextStart, keySpan);
+    setWindowStart(clamped);
+    writeStoredPianoWindowStart(clamped);
+    manualPauseUntilRef.current = Date.now() + 3000;
+  };
+
+  const pressedKey = pressedNotes.map((n) => n.note).join(',');
+  useEffect(() => {
+    if (!autoFollow || keySpan === 88 || pressedNotes.length === 0) return;
+    const now = Date.now();
+    if (now < manualPauseUntilRef.current) return;
+    const result = computeAutoFollowWindowStart({
+      currentStart: windowStart,
+      span: keySpan,
+      pressedNotes: pressedNotes.map((n) => n.note),
+      lastNoteOn: midi.keyboard.lastNote?.note ?? null,
+      nowMs: now,
+      lastJumpMs: lastAutoJumpRef.current,
+    });
+    if (result.jumped) {
+      lastAutoJumpRef.current = now;
+      setWindowStart(result.start);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pressedKey, midi.keyboard.lastNote?.note, autoFollow, keySpan]);
   const [favoriteToneIds, setFavoriteToneIds] = useState<string[]>(() =>
     readStoredFavoriteToneIds()
   );
@@ -335,10 +396,55 @@ export function MidiPracticeCard({
               </p>
             )}
 
-            <PianoKeyboard
-              pressedNotes={midi.keyboard.pressedNotes}
-              sustainedNotes={midi.keyboard.sustainedNotes}
-            />
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <ToggleGroup
+                  value={[String(keySpan)]}
+                  onValueChange={(vals) => {
+                    const next = Number(vals[0]);
+                    if (next === 25 || next === 37 || next === 88) {
+                      handleChangeKeySpan(next);
+                    }
+                  }}
+                  aria-label="Número de teclas visibles"
+                  className="inline-flex items-center rounded-xl border border-stone-800 bg-stone-950/70 p-0.5"
+                >
+                  {([25, 37, 88] as const).map((spanOption) => (
+                    <Toggle
+                      key={spanOption}
+                      value={String(spanOption)}
+                      aria-label={`Mostrar ${spanOption} teclas`}
+                      className="rounded-lg px-2 py-1 text-[11px] font-medium tabular-nums text-stone-400 transition-colors hover:text-stone-200 data-[pressed]:bg-amber-400/20 data-[pressed]:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+                    >
+                      {spanOption}
+                    </Toggle>
+                  ))}
+                </ToggleGroup>
+
+                {keySpan < 88 && (
+                  <label className="inline-flex items-center gap-2 text-[11px] text-stone-300 cursor-pointer select-none">
+                    <span>Auto</span>
+                    <Switch
+                      checked={autoFollow}
+                      onCheckedChange={handleChangeAutoFollow}
+                      aria-label="Seguir notas automáticamente"
+                      className="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border border-stone-700 bg-stone-900 transition-colors data-[checked]:border-amber-400/50 data-[checked]:bg-amber-400/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+                    >
+                      <SwitchThumb className="block h-3.5 w-3.5 translate-x-0.5 rounded-full bg-stone-400 transition-transform data-[checked]:translate-x-4 data-[checked]:bg-amber-300" />
+                    </Switch>
+                  </label>
+                )}
+              </div>
+
+              <PianoKeyboard
+                pressedNotes={midi.keyboard.pressedNotes}
+                sustainedNotes={midi.keyboard.sustainedNotes}
+                startNote={windowStart}
+                endNote={windowStart + keySpan - 1}
+                span={keySpan}
+                onChangeWindowStart={handleManualWindowStart}
+              />
+            </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 min-h-7">
               <div className="flex flex-wrap items-center gap-1.5">

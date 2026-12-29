@@ -1,103 +1,211 @@
+import {
+  Slider,
+  SliderControl,
+  SliderThumb,
+  SliderTrack,
+} from '@ui-sdk/react/slider';
 import { isBlackKey, midiNumberToNoteName } from '@/lib/midi';
+import {
+  getValidWindowStarts,
+  PIANO_MAX_MIDI,
+  PIANO_MIN_MIDI,
+  type PianoKeySpan,
+} from '@/lib/pianoViewport';
 
 interface PianoKeyboardProps {
   pressedNotes: Record<number, number>;
   sustainedNotes: number[];
   startNote?: number;
   endNote?: number;
+  span?: PianoKeySpan;
+  onChangeWindowStart?: (nextStart: number) => void;
 }
 
-const WHITE_KEY_WIDTH = 14;
-const WHITE_KEY_HEIGHT = 96;
-const BLACK_KEY_WIDTH = 9;
-const BLACK_KEY_HEIGHT = 60;
+const TOTAL_PIANO_KEYS = PIANO_MAX_MIDI - PIANO_MIN_MIDI + 1;
 
 export function PianoKeyboard({
   pressedNotes,
   sustainedNotes,
-  startNote = 21,
-  endNote = 108,
+  startNote = 48,
+  endNote = 84,
+  span = 37,
+  onChangeWindowStart,
 }: PianoKeyboardProps) {
   const sustainedSet = new Set(sustainedNotes);
+  const whiteKeyWidth = span === 88 ? 14 : span === 37 ? 20 : 24;
+  const whiteKeyHeight = 92;
+  const blackKeyWidth = Math.round(whiteKeyWidth * 0.62);
+  const blackKeyHeight = 56;
+
   const whiteKeys: { midi: number; x: number }[] = [];
   const blackKeys: { midi: number; x: number }[] = [];
 
   let whiteIndex = 0;
   for (let midi = startNote; midi <= endNote; midi += 1) {
     if (isBlackKey(midi)) {
-      const x = whiteIndex * WHITE_KEY_WIDTH - BLACK_KEY_WIDTH / 2;
+      const x = whiteIndex * whiteKeyWidth - blackKeyWidth / 2;
       blackKeys.push({ midi, x });
     } else {
-      const x = whiteIndex * WHITE_KEY_WIDTH;
+      const x = whiteIndex * whiteKeyWidth;
       whiteKeys.push({ midi, x });
       whiteIndex += 1;
     }
   }
 
-  const totalWidth = Math.max(whiteIndex * WHITE_KEY_WIDTH, WHITE_KEY_WIDTH);
+  const totalWidth = Math.max(whiteIndex * whiteKeyWidth, whiteKeyWidth);
+
+  const showMinimap = span < 88 && Boolean(onChangeWindowStart);
+  const validStarts = showMinimap ? getValidWindowStarts(span) : [];
+  const currentStartIndex = showMinimap
+    ? Math.max(0, validStarts.indexOf(startNote))
+    : 0;
+  const windowLeftPct = ((startNote - PIANO_MIN_MIDI) / TOTAL_PIANO_KEYS) * 100;
+  const windowWidthPct = ((endNote - startNote + 1) / TOTAL_PIANO_KEYS) * 100;
 
   return (
-    <div className="w-full overflow-hidden rounded-xl border border-stone-800/80 bg-stone-950/70 p-2">
-      <svg
-        viewBox={`0 0 ${totalWidth} ${WHITE_KEY_HEIGHT}`}
-        className="w-full h-auto block select-none"
-        role="img"
-        aria-label={`Teclado MIDI en tiempo real (${midiNumberToNoteName(startNote)} a ${midiNumberToNoteName(endNote)})`}
-      >
-        {whiteKeys.map(({ midi, x }) => {
-          const isPressed = midi in pressedNotes;
-          const isSustained = !isPressed && sustainedSet.has(midi);
-          const fill = isPressed
-            ? '#f59e0b'
-            : isSustained
-              ? '#b45309'
-              : '#f5f5f4';
-          return (
-            <rect
-              key={midi}
-              data-midi-note={midi}
-              data-state={isPressed ? 'pressed' : isSustained ? 'sustained' : 'idle'}
-              x={x + 0.5}
-              y={0.5}
-              width={WHITE_KEY_WIDTH - 1}
-              height={WHITE_KEY_HEIGHT - 1}
-              rx={3}
-              fill={fill}
-              stroke="#292524"
-              strokeWidth={1}
-            >
-              <title>{midiNumberToNoteName(midi)}</title>
-            </rect>
-          );
-        })}
+    <div className="w-full space-y-2">
+      {showMinimap && onChangeWindowStart && validStarts.length > 1 && (
+        <div className="space-y-1">
+          <Slider
+            min={0}
+            max={validStarts.length - 1}
+            step={1}
+            value={currentStartIndex}
+            onValueChange={(next) => {
+              const idx = Array.isArray(next) ? next[0] : next;
+              const targetStart = validStarts[idx];
+              if (targetStart !== undefined) {
+                onChangeWindowStart(targetStart);
+              }
+            }}
+          >
+            <SliderControl className="relative flex h-5 w-full touch-none items-center select-none cursor-pointer">
+              <SliderTrack className="relative h-4 w-full overflow-hidden rounded-md border border-stone-800 bg-stone-950/90">
+                <svg
+                  viewBox={`0 0 ${TOTAL_PIANO_KEYS} 16`}
+                  preserveAspectRatio="none"
+                  className="h-full w-full block"
+                  aria-hidden="true"
+                >
+                  {Array.from({ length: TOTAL_PIANO_KEYS }, (_, idx) => {
+                    const midi = PIANO_MIN_MIDI + idx;
+                    const black = isBlackKey(midi);
+                    const isPressed = midi in pressedNotes;
+                    const isSustained = !isPressed && sustainedSet.has(midi);
+                    const fill = isPressed
+                      ? '#fbbf24'
+                      : isSustained
+                        ? '#b45309'
+                        : black
+                          ? '#1c1917'
+                          : '#44403c';
+                    return (
+                      <rect
+                        key={midi}
+                        x={idx}
+                        y={0}
+                        width={0.9}
+                        height={black && !isPressed && !isSustained ? 10 : 16}
+                        fill={fill}
+                      />
+                    );
+                  })}
+                </svg>
 
-        {blackKeys.map(({ midi, x }) => {
-          const isPressed = midi in pressedNotes;
-          const isSustained = !isPressed && sustainedSet.has(midi);
-          const fill = isPressed
-            ? '#fbbf24'
-            : isSustained
-              ? '#d97706'
-              : '#1c1917';
-          return (
-            <rect
-              key={midi}
-              data-midi-note={midi}
-              data-state={isPressed ? 'pressed' : isSustained ? 'sustained' : 'idle'}
-              x={x}
-              y={0.5}
-              width={BLACK_KEY_WIDTH}
-              height={BLACK_KEY_HEIGHT}
-              rx={2.5}
-              fill={fill}
-              stroke="#0c0a09"
-              strokeWidth={1}
-            >
-              <title>{midiNumberToNoteName(midi)}</title>
-            </rect>
-          );
-        })}
-      </svg>
+                <div
+                  aria-hidden="true"
+                  style={{ left: `${windowLeftPct}%`, width: `${windowWidthPct}%` }}
+                  className="pointer-events-none absolute inset-y-0 rounded-sm border border-amber-300/80 bg-amber-400/20"
+                />
+
+                <SliderThumb
+                  aria-label="Posición de la ventana en el minimapa de 88 teclas"
+                  className="absolute top-1/2 h-4 w-2 -translate-x-1/2 -translate-y-1/2 rounded-sm bg-amber-300 shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                />
+              </SliderTrack>
+            </SliderControl>
+          </Slider>
+        </div>
+      )}
+
+      <div className="w-full overflow-hidden rounded-xl border border-stone-800/80 bg-stone-950/70 p-2">
+        <svg
+          viewBox={`0 0 ${totalWidth} ${whiteKeyHeight}`}
+          className="w-full h-auto block select-none"
+          role="img"
+          aria-label={`Teclado MIDI en tiempo real (${midiNumberToNoteName(startNote)} a ${midiNumberToNoteName(endNote)})`}
+        >
+          {whiteKeys.map(({ midi, x }) => {
+            const isPressed = midi in pressedNotes;
+            const isSustained = !isPressed && sustainedSet.has(midi);
+            const fill = isPressed
+              ? '#f59e0b'
+              : isSustained
+                ? '#b45309'
+                : '#f5f5f4';
+            const showLabel =
+              span === 88 ? midi === 60 : midi % 12 === 0;
+            return (
+              <g key={midi}>
+                <rect
+                  data-midi-note={midi}
+                  data-state={isPressed ? 'pressed' : isSustained ? 'sustained' : 'idle'}
+                  x={x + 0.5}
+                  y={0.5}
+                  width={whiteKeyWidth - 1}
+                  height={whiteKeyHeight - 1}
+                  rx={3}
+                  fill={fill}
+                  stroke="#292524"
+                  strokeWidth={1}
+                >
+                  <title>{midiNumberToNoteName(midi)}</title>
+                </rect>
+                {showLabel && (
+                  <text
+                    x={x + whiteKeyWidth / 2}
+                    y={whiteKeyHeight - 7}
+                    textAnchor="middle"
+                    fontSize={span === 88 ? 9 : 8}
+                    fontWeight={600}
+                    fill={isPressed || isSustained ? '#1c1917' : '#78716c'}
+                    className="pointer-events-none select-none"
+                  >
+                    {midiNumberToNoteName(midi)}
+                  </text>
+                )}
+              </g>
+            );
+          })}
+
+          {blackKeys.map(({ midi, x }) => {
+            const isPressed = midi in pressedNotes;
+            const isSustained = !isPressed && sustainedSet.has(midi);
+            const fill = isPressed
+              ? '#fbbf24'
+              : isSustained
+                ? '#d97706'
+                : '#1c1917';
+            return (
+              <rect
+                key={midi}
+                data-midi-note={midi}
+                data-state={isPressed ? 'pressed' : isSustained ? 'sustained' : 'idle'}
+                x={x}
+                y={0.5}
+                width={blackKeyWidth}
+                height={blackKeyHeight}
+                rx={2.5}
+                fill={fill}
+                stroke="#0c0a09"
+                strokeWidth={1}
+              >
+                <title>{midiNumberToNoteName(midi)}</title>
+              </rect>
+            );
+          })}
+        </svg>
+      </div>
     </div>
   );
 }
