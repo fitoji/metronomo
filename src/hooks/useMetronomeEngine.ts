@@ -4,7 +4,7 @@ import {
   nextBeatAccent,
   nextGapPattern,
   type GapPattern,
-} from '@/components/BeatIndicators';
+} from '@/lib/beatPatterns';
 import { useMetronome, type BeatEvent } from '@/hooks/useMetronome';
 import {
   scheduleMetronomeClick,

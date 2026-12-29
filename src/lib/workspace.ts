@@ -42,6 +42,21 @@ export const PIANO_DOCK_HEIGHTS: Record<PianoDockSize, number> = {
   lg: 190,
 };
 
+export const PIANO_STRIP_HEIGHT_PX = 52;
+export const PIANO_SNAP_COLLAPSED_PX = PIANO_STRIP_HEIGHT_PX;
+export const PIANO_SNAP_HEIGHTS: Record<PianoDockSize, number> = {
+  sm: PIANO_DOCK_HEIGHTS.sm + PIANO_STRIP_HEIGHT_PX + 20,
+  md: PIANO_DOCK_HEIGHTS.md + PIANO_STRIP_HEIGHT_PX + 20,
+  lg: PIANO_DOCK_HEIGHTS.lg + PIANO_STRIP_HEIGHT_PX + 20,
+};
+
+export function getPianoDockReserveHeight(
+  collapsed: boolean,
+  dockSize: PianoDockSize
+): number {
+  return collapsed ? PIANO_SNAP_COLLAPSED_PX : PIANO_SNAP_HEIGHTS[dockSize];
+}
+
 export const PIANO_DOCK_SIZE_OPTIONS: readonly { id: PianoDockSize; label: string }[] = [
   { id: 'sm', label: 'S' },
   { id: 'md', label: 'M' },

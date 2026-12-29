@@ -14,7 +14,8 @@ import { Button } from '@ui-sdk/react/button';
 import { Progress, ProgressIndicator, ProgressTrack } from '@ui-sdk/react/progress';
 import { Download, PanelTop, Pause, Piano, Play, RefreshCw, RotateCcw, Square, Timer, WifiOff } from 'lucide-react';
 import { CardSurface } from '@/components/CardSurface';
-import { DraggableCard, freePositionCoordinates } from '@/components/DraggableCard';
+import { DraggableCard } from '@/components/DraggableCard';
+import { freePositionCoordinates } from '@/lib/dragCoordinates';
 import {
   DraggableToolbarItem,
   type ToolbarButtonId,
@@ -25,7 +26,7 @@ import { PomodoroPanel } from '@/components/PomodoroPanel';
 import { RepertoireCard } from '@/components/RepertoireCard';
 import { ShortcutsPopover } from '@/components/ShortcutsPopover';
 import { TempoPresets } from '@/components/TempoPresets';
-import type { GapPattern } from '@/components/BeatIndicators';
+import type { GapPattern } from '@/lib/beatPatterns';
 import type { useCardLayout } from '@/hooks/useCardLayout';
 import type { useMidiInput } from '@/hooks/useMidiInput';
 import type { usePianoViewport } from '@/hooks/usePianoViewport';

@@ -1,33 +1,10 @@
 import { useCallback, useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
-import { KeyboardCode, useDraggable, type KeyboardCoordinateGetter } from '@dnd-kit/core';
+import { useDraggable } from '@dnd-kit/core';
 import { CSS } from '@dnd-kit/utilities';
 import { Button } from '@ui-sdk/react/button';
 import { GripVertical, Maximize2, Minimize2 } from 'lucide-react';
 import type { CardId, Point } from '@/lib/layout';
 import { cn } from '@/lib/utils';
-
-const KEYBOARD_STEP_PX = 8;
-const KEYBOARD_FAST_STEP_PX = 32;
-
-export const freePositionCoordinates: KeyboardCoordinateGetter = (
-  event,
-  { currentCoordinates }
-) => {
-  const step = event.shiftKey ? KEYBOARD_FAST_STEP_PX : KEYBOARD_STEP_PX;
-
-  switch (event.code) {
-    case KeyboardCode.Right:
-      return { x: currentCoordinates.x + step, y: currentCoordinates.y };
-    case KeyboardCode.Left:
-      return { x: currentCoordinates.x - step, y: currentCoordinates.y };
-    case KeyboardCode.Down:
-      return { x: currentCoordinates.x, y: currentCoordinates.y + step };
-    case KeyboardCode.Up:
-      return { x: currentCoordinates.x, y: currentCoordinates.y - step };
-    default:
-      return undefined;
-  }
-};
 
 interface DraggableCardProps {
   id: CardId;

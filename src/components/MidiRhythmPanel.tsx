@@ -7,20 +7,13 @@ import {
   SliderTrack,
 } from '@ui-sdk/react/slider';
 import { Gauge } from 'lucide-react';
-import type {
-  RhythmEvaluation,
-  RhythmGridMode,
-  RhythmSessionStats,
+import {
+  RHYTHM_VERDICT_LABEL,
+  type RhythmEvaluation,
+  type RhythmGridMode,
+  type RhythmSessionStats,
 } from '@/lib/rhythmEval';
 import { cn } from '@/lib/utils';
-
-export const RHYTHM_VERDICT_LABEL: Record<string, string> = {
-  perfect: 'Perfecto',
-  ontime: 'A tiempo',
-  early: 'Adelantado',
-  late: 'Atrasado',
-  unmatched: 'Fuera de rejilla',
-};
 
 interface MidiRhythmPanelProps {
   isMetronomePlaying: boolean;

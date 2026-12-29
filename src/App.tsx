@@ -4,21 +4,27 @@ import type { DragEndEvent } from '@dnd-kit/core';
 import { FreeModeCanvas } from '@/components/FreeModeCanvas';
 import { MetronomePanel } from '@/components/MetronomePanel';
 import { MidiRhythmPanel } from '@/components/MidiRhythmPanel';
-import { MidiSoundDrawer } from '@/components/MidiSoundDrawer';
 import ParticleRays from '@/components/ParticleRays';
 import { PomodoroPanel } from '@/components/PomodoroPanel';
-import { ScoreStaffPanel } from '@/components/ScoreStaffPanel';
-import { StudioWorkspace } from '@/components/StudioWorkspace';
 import { TempoPresets } from '@/components/TempoPresets';
 import { ShortcutsPopover } from '@/components/ShortcutsPopover';
 import { RepertoireCard } from '@/components/RepertoireCard';
-import { defaultAccentsForSignature } from '@/components/BeatIndicators';
+import { defaultAccentsForSignature } from '@/lib/beatPatterns';
 
 const PracticeStatsCard = lazy(() =>
   import('@/components/PracticeStatsCard').then((m) => ({ default: m.PracticeStatsCard }))
 );
 const SettingsDialog = lazy(() =>
   import('@/components/SettingsDialog').then((m) => ({ default: m.SettingsDialog }))
+);
+const MidiSoundDrawer = lazy(() =>
+  import('@/components/MidiSoundDrawer').then((m) => ({ default: m.MidiSoundDrawer }))
+);
+const ScoreStaffPanel = lazy(() =>
+  import('@/components/ScoreStaffPanel').then((m) => ({ default: m.ScoreStaffPanel }))
+);
+const StudioWorkspace = lazy(() =>
+  import('@/components/StudioWorkspace').then((m) => ({ default: m.StudioWorkspace }))
 );
 import { useAppPreferences } from '@/hooks/useAppPreferences';
 import { useCardLayout } from '@/hooks/useCardLayout';
@@ -191,6 +197,7 @@ function App() {
     onSaveSession: saveSession,
     onComplete: playPomodoroChime,
   });
+  const { hydrateSummary } = practice;
   onCountInCompleteRef.current = practice.start;
 
   const handleStartPractice = useCallback(() => {
@@ -222,7 +229,7 @@ function App() {
     ])
       .then(([summary, sessions, knownUsers, dbSettings]) => {
         if (!cancelled) {
-          practice.hydrateSummary(summary);
+          hydrateSummary(summary);
           setStats(computePracticeStats(sessions));
           setUsers(knownUsers);
           applyDbSettings(dbSettings);
@@ -233,7 +240,7 @@ function App() {
     return () => {
       cancelled = true;
     };
-  }, [applyDbSettings, practice.hydrateSummary]);
+  }, [applyDbSettings, hydrateSummary]);
 
   const handleSelectUser = useCallback(
     async (name: string) => {
@@ -439,14 +446,14 @@ function App() {
         listMidiSessions(30).catch(() => []),
         getUserSettings().catch(() => ({})),
       ]);
-      practice.hydrateSummary(summary);
+      hydrateSummary(summary);
       setStats(computePracticeStats(sessions));
       setMidiStats(computeMidiStats(midiSessions));
       applyDbSettings(dbSettings);
       syncRepertoireForUser(activeUser);
       return inserted;
     },
-    [activeUser, applyDbSettings, practice.hydrateSummary, syncRepertoireForUser]
+    [activeUser, applyDbSettings, hydrateSummary, syncRepertoireForUser]
   );
 
   const activePresetLabel = PRESETS.find((preset) => preset.bpm === bpm)?.label ?? null;
@@ -539,6 +546,7 @@ function App() {
       <h1 className="sr-only">Metrónomo</h1>
 
       {isStudioView ? (
+        <Suspense fallback={null}>
         <StudioWorkspace
           activePanels={studioPanels}
           borderGlowEnabled={borderGlowEnabled}
@@ -627,10 +635,12 @@ function App() {
               </div>
               ),
             score: (
-              <ScoreStaffPanel
-                pressedNotes={midi.keyboard.pressedNotes}
-                sustainedNotes={midi.keyboard.sustainedNotes}
-              />
+              <Suspense fallback={null}>
+                <ScoreStaffPanel
+                  pressedNotes={midi.keyboard.pressedNotes}
+                  sustainedNotes={midi.keyboard.sustainedNotes}
+                />
+              </Suspense>
             ),
             pomodoro: (
               <div className="flex h-full min-h-0 flex-row items-stretch">
@@ -713,6 +723,7 @@ function App() {
             ),
           }}
         />
+        </Suspense>
       ) : (
         <FreeModeCanvas
           layout={layout}
@@ -793,21 +804,23 @@ function App() {
         />
       )}
 
-      <MidiSoundDrawer
-        open={soundDrawerOpen}
-        onClose={() => setSoundDrawerOpen(false)}
-        midi={midi}
-        soundState={midiSoundState}
-        outputChannel={midiOutputChannel}
-        onChangeOutputChannel={handleChangeMidiOutputChannel}
-        soundPresets={soundPresets}
-        activeSoundPresetId={activeSoundPresetId}
-        onSaveSoundPreset={handleSaveSoundPreset}
-        onApplySoundPreset={handleApplySoundPreset}
-        onDeleteSoundPreset={handleDeleteSoundPreset}
-        topOffsetPx={drawerTopOffset}
-        bottomOffsetPx={drawerBottomOffset}
-      />
+      <Suspense fallback={null}>
+        <MidiSoundDrawer
+          open={soundDrawerOpen}
+          onClose={() => setSoundDrawerOpen(false)}
+          midi={midi}
+          soundState={midiSoundState}
+          outputChannel={midiOutputChannel}
+          onChangeOutputChannel={handleChangeMidiOutputChannel}
+          soundPresets={soundPresets}
+          activeSoundPresetId={activeSoundPresetId}
+          onSaveSoundPreset={handleSaveSoundPreset}
+          onApplySoundPreset={handleApplySoundPreset}
+          onDeleteSoundPreset={handleDeleteSoundPreset}
+          topOffsetPx={drawerTopOffset}
+          bottomOffsetPx={drawerBottomOffset}
+        />
+      </Suspense>
     </main>
   );
 }

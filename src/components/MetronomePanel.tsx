@@ -1,6 +1,7 @@
 import { Button } from '@ui-sdk/react/button';
 import { Minus, Play, Plus, Square, Volume2, VolumeX } from 'lucide-react';
-import { BeatIndicators, type GapPattern } from '@/components/BeatIndicators';
+import { BeatIndicators } from '@/components/BeatIndicators';
+import type { GapPattern } from '@/lib/beatPatterns';
 import CometDial from '@/components/CometDial';
 import CountUp from '@/components/CountUp';
 import Magnet from '@/components/Magnet';

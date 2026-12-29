@@ -2,6 +2,14 @@ export type RhythmGridMode = 'main' | 'all';
 
 export type TimingVerdict = 'perfect' | 'ontime' | 'early' | 'late' | 'unmatched';
 
+export const RHYTHM_VERDICT_LABEL: Record<string, string> = {
+  perfect: 'Perfecto',
+  ontime: 'A tiempo',
+  early: 'Adelantado',
+  late: 'Atrasado',
+  unmatched: 'Fuera de rejilla',
+};
+
 export interface TimingThresholds {
   perfectMs: number;
   onTimeMs: number;

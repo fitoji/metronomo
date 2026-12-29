@@ -5,13 +5,10 @@ import {
   ResizablePanel,
 } from '@ui-sdk/react/resizable';
 import { CardSurface } from '@/components/CardSurface';
-import {
-  getPianoDockReserveHeight,
-  PianoDock,
-  type PianoDockProps,
-} from '@/components/PianoDock';
+import { PianoDock, type PianoDockProps } from '@/components/PianoDock';
 import { StudioTopBar, type StudioTopBarProps } from '@/components/StudioTopBar';
 import {
+  getPianoDockReserveHeight,
   STUDIO_PANEL_LABELS,
   STUDIO_PANEL_ORDER,
   type StudioPanelId,

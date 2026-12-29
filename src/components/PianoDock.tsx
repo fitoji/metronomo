@@ -22,7 +22,6 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { PianoKeyboard } from '@/components/PianoKeyboard';
-import { RHYTHM_VERDICT_LABEL } from '@/components/MidiRhythmPanel';
 import { StudioSelect } from '@/components/StudioSelect';
 import { StudioTooltip } from '@/components/StudioTooltip';
 import type { UseMidiInputResult } from '@/hooks/useMidiInput';
@@ -30,21 +29,15 @@ import type { UsePianoViewportResult } from '@/hooks/usePianoViewport';
 import { detectChord, type DetectedChord } from '@/lib/chords';
 import { midiNumberToNoteName } from '@/lib/midi';
 import { PIANO_KEY_SPANS } from '@/lib/pianoViewport';
-import type { RhythmEvaluation } from '@/lib/rhythmEval';
+import { RHYTHM_VERDICT_LABEL, type RhythmEvaluation } from '@/lib/rhythmEval';
 import {
   PIANO_DOCK_HEIGHTS,
   PIANO_DOCK_SIZE_OPTIONS,
+  PIANO_SNAP_COLLAPSED_PX,
+  PIANO_SNAP_HEIGHTS,
   type PianoDockSize,
 } from '@/lib/workspace';
 import { cn } from '@/lib/utils';
-
-export const PIANO_STRIP_HEIGHT_PX = 52;
-export const PIANO_SNAP_COLLAPSED_PX = PIANO_STRIP_HEIGHT_PX;
-export const PIANO_SNAP_HEIGHTS: Record<PianoDockSize, number> = {
-  sm: PIANO_DOCK_HEIGHTS.sm + PIANO_STRIP_HEIGHT_PX + 20,
-  md: PIANO_DOCK_HEIGHTS.md + PIANO_STRIP_HEIGHT_PX + 20,
-  lg: PIANO_DOCK_HEIGHTS.lg + PIANO_STRIP_HEIGHT_PX + 20,
-};
 
 const SNAP_POINTS = [
   PIANO_SNAP_COLLAPSED_PX,
@@ -52,13 +45,6 @@ const SNAP_POINTS = [
   PIANO_SNAP_HEIGHTS.md,
   PIANO_SNAP_HEIGHTS.lg,
 ] as const;
-
-export function getPianoDockReserveHeight(
-  collapsed: boolean,
-  dockSize: PianoDockSize
-): number {
-  return collapsed ? PIANO_SNAP_COLLAPSED_PX : PIANO_SNAP_HEIGHTS[dockSize];
-}
 
 export interface PianoDockProps {
   midi: UseMidiInputResult;

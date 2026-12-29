@@ -15,6 +15,9 @@ Element.prototype.checkVisibility = () => true;
 Element.prototype.getClientRects = () => [] as unknown as DOMRectList;
 document.elementFromPoint = () => null;
 document.elementsFromPoint = () => [];
+if (typeof performance !== 'undefined' && typeof performance.getEntriesByType !== 'function') {
+  performance.getEntriesByType = () => [];
+}
 globalThis.ResizeObserver ??= class {
   observe() {}
   unobserve() {}
