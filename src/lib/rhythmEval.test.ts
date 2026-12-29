@@ -40,8 +40,13 @@ describe('evaluateNoteOnset', () => {
     });
   });
 
-  test('ignores subdivision targets in main mode and evaluates them in all mode', () => {
-    expect(evaluateNoteOnset(1252, targets, 'main').verdict).toBe('unmatched');
+  test('evaluates 50% off-beat midpoints in main mode and explicit subdivisions in all mode', () => {
+    expect(evaluateNoteOnset(1252, targets, 'main')).toEqual({
+      verdict: 'perfect',
+      deltaMs: 2,
+      targetTimeMs: 1250,
+      isHalfBeat: true,
+    });
     expect(evaluateNoteOnset(1252, targets, 'all')).toEqual({
       verdict: 'perfect',
       deltaMs: 2,

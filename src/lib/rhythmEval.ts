@@ -53,6 +53,7 @@ export interface RhythmEvaluation {
   verdict: TimingVerdict;
   deltaMs: number | null;
   targetTimeMs: number | null;
+  isHalfBeat?: boolean;
 }
 
 export interface RhythmSessionStats {
@@ -107,8 +108,27 @@ export function evaluateNoteOnset(
     }
   }
 
+  let isHalfBeat = false;
+  let targetTimeMs = nearest.timeMs;
+  let referenceIntervalMs = nearest.beatIntervalMs;
+
+  if (gridMode === 'main' && nearest.beatIntervalMs >= 240) {
+    // Also check the exact 50% midpoint (corchea "y") before or after the nearest beat.
+    const halfStepMs = nearest.beatIntervalMs / 2;
+    const midpointTimeMs =
+      bestDelta >= 0 ? nearest.timeMs + halfStepMs : nearest.timeMs - halfStepMs;
+    const midDelta = noteTimeMs - midpointTimeMs;
+
+    if (Math.abs(midDelta) < Math.abs(bestDelta)) {
+      bestDelta = midDelta;
+      targetTimeMs = midpointTimeMs;
+      isHalfBeat = true;
+      referenceIntervalMs = halfStepMs;
+    }
+  }
+
   const effectiveMaxWindow = Math.min(
-    Math.max(1, nearest.beatIntervalMs / 2),
+    Math.max(1, referenceIntervalMs / 2),
     maxWindowMs
   );
 
@@ -133,7 +153,8 @@ export function evaluateNoteOnset(
   return {
     verdict,
     deltaMs: roundedDelta,
-    targetTimeMs: nearest.timeMs,
+    targetTimeMs,
+    ...(isHalfBeat ? { isHalfBeat: true } : {}),
   };
 }
 

@@ -280,7 +280,10 @@ export function RhythmTimeline({
                 verdictBadgeClasses(lastEvaluation.verdict)
               )}
             >
-              <span>{RHYTHM_VERDICT_LABEL[lastEvaluation.verdict]}</span>
+              <span>
+                {RHYTHM_VERDICT_LABEL[lastEvaluation.verdict]}
+                {lastEvaluation.isHalfBeat ? ' ½' : ''}
+              </span>
               {lastEvaluation.deltaMs !== null && (
                 <span>· {formatDeltaMs(lastEvaluation.deltaMs)}</span>
               )}
