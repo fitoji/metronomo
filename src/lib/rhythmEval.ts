@@ -22,6 +22,27 @@ export const DEFAULT_TIMING_THRESHOLDS: TimingThresholds = {
   maxWindowMs: 130,
 };
 
+export const TIMING_TOLERANCE_MIN_MS = 15;
+export const TIMING_TOLERANCE_MAX_MS = 80;
+export const TIMING_TOLERANCE_STEP_MS = 5;
+
+export function clampTimingToleranceMs(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_TIMING_THRESHOLDS.onTimeMs;
+  return Math.max(
+    TIMING_TOLERANCE_MIN_MS,
+    Math.min(TIMING_TOLERANCE_MAX_MS, Math.round(value))
+  );
+}
+
+export function buildTimingThresholds(onTimeMs: number): TimingThresholds {
+  const safeOnTime = clampTimingToleranceMs(onTimeMs);
+  return {
+    perfectMs: Math.max(8, Math.round(safeOnTime / 2)),
+    onTimeMs: safeOnTime,
+    maxWindowMs: Math.max(DEFAULT_TIMING_THRESHOLDS.maxWindowMs, safeOnTime * 3),
+  };
+}
+
 export interface BeatTarget {
   timeMs: number;
   isSubdivision: boolean;

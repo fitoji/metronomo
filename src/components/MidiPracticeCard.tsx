@@ -16,6 +16,7 @@ import type {
   RhythmGridMode,
   RhythmSessionStats,
 } from '@/lib/rhythmEval';
+import type { TimelineBeat, TimelineNote } from '@/lib/rhythmTimeline';
 import type { UseMidiInputResult } from '@/hooks/useMidiInput';
 import type { MidiLatencyCalibrationState } from '@/hooks/useMidiLatencyCalibration';
 import { cn } from '@/lib/utils';
@@ -29,7 +30,11 @@ interface MidiPracticeCardProps {
   onChangeGridMode: (mode: RhythmGridMode) => void;
   calibrationOffsetMs: number;
   onChangeCalibrationOffset: (offsetMs: number) => void;
+  toleranceMs?: number;
+  onChangeToleranceMs?: (toleranceMs: number) => void;
   onResetRhythmStats: () => void;
+  timelineBeats?: readonly TimelineBeat[];
+  timelineNotes?: readonly TimelineNote[];
   calibration?: MidiLatencyCalibrationState;
   onOpenSoundDrawer?: () => void;
   isSoundDrawerOpen?: boolean;
@@ -59,7 +64,11 @@ export function MidiPracticeCard({
   onChangeGridMode,
   calibrationOffsetMs,
   onChangeCalibrationOffset,
+  toleranceMs,
+  onChangeToleranceMs,
   onResetRhythmStats,
+  timelineBeats,
+  timelineNotes,
   calibration,
   onOpenSoundDrawer,
   isSoundDrawerOpen = false,
@@ -408,7 +417,11 @@ export function MidiPracticeCard({
               onChangeGridMode={onChangeGridMode}
               calibrationOffsetMs={calibrationOffsetMs}
               onChangeCalibrationOffset={onChangeCalibrationOffset}
+              toleranceMs={toleranceMs}
+              onChangeToleranceMs={onChangeToleranceMs}
               onResetRhythmStats={onResetRhythmStats}
+              timelineBeats={timelineBeats}
+              timelineNotes={timelineNotes}
               calibration={calibration}
             />
 

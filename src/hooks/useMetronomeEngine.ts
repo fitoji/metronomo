@@ -27,12 +27,15 @@ interface UseMetronomeEngineOptions {
   metronomeVolume: number;
   pomodoroSoundEnabled: boolean;
   countInEnabled: boolean;
+  visualLatencyOffsetMs?: number;
   onBeatTarget: (
     targetTimeMs: number,
     outputLatencyMs: number,
     isSubdivision: boolean,
     bpm: number,
-    subdivisions: number
+    subdivisions: number,
+    beatIndex: number,
+    beatsPerBar: number
   ) => void;
   onBeforeStart: () => void;
   onAfterStop: (bpm: number) => void;
@@ -44,6 +47,7 @@ export function useMetronomeEngine({
   metronomeVolume,
   pomodoroSoundEnabled,
   countInEnabled,
+  visualLatencyOffsetMs = 0,
   onBeatTarget,
   onBeforeStart,
   onAfterStop,
@@ -68,6 +72,7 @@ export function useMetronomeEngine({
   const metronomeSoundRef = useRef(metronomeSound);
   const metronomeVolumeRef = useRef(metronomeVolume);
   const pomodoroSoundEnabledRef = useRef(pomodoroSoundEnabled);
+  const visualLatencyOffsetRef = useRef(visualLatencyOffsetMs);
   const timeSignatureRef = useRef<TimeSignature>('4/4');
   const bpmRef = useRef<number>(120);
   const tapTimestampsRef = useRef<number[]>([]);
@@ -85,6 +90,7 @@ export function useMetronomeEngine({
     metronomeSoundRef.current = metronomeSound;
     metronomeVolumeRef.current = metronomeVolume;
     pomodoroSoundEnabledRef.current = pomodoroSoundEnabled;
+    visualLatencyOffsetRef.current = Math.max(0, visualLatencyOffsetMs);
     onBeatTargetRef.current = onBeatTarget;
     onBeforeStartRef.current = onBeforeStart;
     onAfterStopRef.current = onAfterStop;
@@ -148,13 +154,15 @@ export function useMetronomeEngine({
         typeof ctx.outputLatency === 'number' && Number.isFinite(ctx.outputLatency)
           ? ctx.outputLatency * 1000
           : 0;
-      const { subdivisions } = TIME_SIGNATURE_CONFIG[timeSignatureRef.current];
+      const { beatsPerBar, subdivisions } = TIME_SIGNATURE_CONFIG[timeSignatureRef.current];
       onBeatTargetRef.current(
         targetTimeMs,
         outputLatencyMs,
         isSubdivision,
         bpmRef.current,
-        subdivisions
+        subdivisions,
+        beat,
+        beatsPerBar
       );
       const gapBars = gapPatternRef.current;
       const isGapBar = gapBars > 0 && bar % (gapBars + 1) === gapBars;
@@ -179,6 +187,10 @@ export function useMetronomeEngine({
         });
       }
 
+      const visualDelayMs = Math.max(
+        0,
+        leadSeconds * 1000 + outputLatencyMs + visualLatencyOffsetRef.current
+      );
       const visualTimer = window.setTimeout(() => {
         visualTimersRef.current.delete(visualTimer);
         setActiveBeat(beat);
@@ -189,7 +201,7 @@ export function useMetronomeEngine({
           setIsCountingIn(false);
           onCountInCompleteRef.current();
         }
-      }, leadSeconds * 1000);
+      }, visualDelayMs);
       visualTimersRef.current.add(visualTimer);
     },
     []

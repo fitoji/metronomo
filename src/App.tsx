@@ -128,9 +128,13 @@ function App() {
     rhythmGridMode,
     setRhythmGridMode,
     midiCalibrationOffsetMs,
+    rhythmToleranceMs,
     lastRhythmEval,
     rhythmStats,
+    timelineBeats,
+    timelineNotes,
     handleChangeMidiCalibration,
+    handleChangeRhythmTolerance,
     handleResetRhythmStats,
     pushBeatTarget,
     clearBeatTargets,
@@ -146,6 +150,7 @@ function App() {
     metronomeVolume,
     pomodoroSoundEnabled,
     countInEnabled,
+    visualLatencyOffsetMs: midiCalibrationOffsetMs,
     onBeatTarget: pushBeatTarget,
     onBeforeStart: clearBeatTargets,
     onAfterStop: (stoppedBpm) => onAfterStopRef.current(stoppedBpm),
@@ -292,7 +297,7 @@ function App() {
       if (event.type !== 'noteon') return;
       if (calibrationOnsetRef.current(event.timestamp)) return;
       if (!playingRef.current) return;
-      evaluateOnset(event.timestamp);
+      evaluateOnset(event.timestamp, event.note, event.velocity);
     },
   });
 
@@ -872,7 +877,11 @@ function App() {
                   onChangeGridMode={setRhythmGridMode}
                   calibrationOffsetMs={midiCalibrationOffsetMs}
                   onChangeCalibrationOffset={handleChangeMidiCalibration}
+                  toleranceMs={rhythmToleranceMs}
+                  onChangeToleranceMs={handleChangeRhythmTolerance}
                   onResetRhythmStats={handleResetRhythmStats}
+                  timelineBeats={timelineBeats}
+                  timelineNotes={timelineNotes}
                   calibration={calibration}
                 />
               </div>
@@ -948,7 +957,11 @@ function App() {
           onChangeRhythmGridMode={setRhythmGridMode}
           midiCalibrationOffsetMs={midiCalibrationOffsetMs}
           onChangeMidiCalibration={handleChangeMidiCalibration}
+          rhythmToleranceMs={rhythmToleranceMs}
+          onChangeRhythmTolerance={handleChangeRhythmTolerance}
           onResetRhythmStats={handleResetRhythmStats}
+          timelineBeats={timelineBeats}
+          timelineNotes={timelineNotes}
           calibration={calibration}
           soundDrawerOpen={soundDrawerOpen}
           onToggleSoundDrawer={() => setSoundDrawerOpen((prev) => !prev)}

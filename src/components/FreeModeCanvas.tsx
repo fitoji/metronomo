@@ -36,6 +36,7 @@ import type { BeatAccent } from '@/lib/metronomeAudio';
 import type { MidiStatsSummary, PracticeStatsSummary } from '@/lib/practiceStats';
 import type { RepertoireList, RepertoirePreset } from '@/lib/repertoire';
 import type { RhythmEvaluation, RhythmGridMode, RhythmSessionStats } from '@/lib/rhythmEval';
+import type { TimelineBeat, TimelineNote } from '@/lib/rhythmTimeline';
 import type { TimeSignature } from '@/lib/tempo';
 import { cn } from '@/lib/utils';
 
@@ -120,7 +121,11 @@ interface FreeModeCanvasProps {
   onChangeRhythmGridMode: (mode: RhythmGridMode) => void;
   midiCalibrationOffsetMs: number;
   onChangeMidiCalibration: (offsetMs: number) => void;
+  rhythmToleranceMs?: number;
+  onChangeRhythmTolerance?: (toleranceMs: number) => void;
   onResetRhythmStats: () => void;
+  timelineBeats?: readonly TimelineBeat[];
+  timelineNotes?: readonly TimelineNote[];
   calibration?: MidiLatencyCalibrationState;
   soundDrawerOpen: boolean;
   onToggleSoundDrawer: () => void;
@@ -200,7 +205,11 @@ export function FreeModeCanvas({
   onChangeRhythmGridMode,
   midiCalibrationOffsetMs,
   onChangeMidiCalibration,
+  rhythmToleranceMs,
+  onChangeRhythmTolerance,
   onResetRhythmStats,
+  timelineBeats,
+  timelineNotes,
   calibration,
   soundDrawerOpen,
   onToggleSoundDrawer,
@@ -559,7 +568,11 @@ export function FreeModeCanvas({
                 onChangeGridMode={onChangeRhythmGridMode}
                 calibrationOffsetMs={midiCalibrationOffsetMs}
                 onChangeCalibrationOffset={onChangeMidiCalibration}
+                toleranceMs={rhythmToleranceMs}
+                onChangeToleranceMs={onChangeRhythmTolerance}
                 onResetRhythmStats={onResetRhythmStats}
+                timelineBeats={timelineBeats}
+                timelineNotes={timelineNotes}
                 calibration={calibration}
                 onOpenSoundDrawer={onToggleSoundDrawer}
                 isSoundDrawerOpen={soundDrawerOpen}

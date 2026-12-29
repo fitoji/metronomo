@@ -1,13 +1,26 @@
 import { Button } from '@ui-sdk/react/button';
 import { Gauge } from 'lucide-react';
 import { MidiCalibrationControls } from '@/components/MidiCalibrationControls';
+import { RhythmTimeline } from '@/components/RhythmTimeline';
 import type { MidiLatencyCalibrationState } from '@/hooks/useMidiLatencyCalibration';
 import {
-  RHYTHM_VERDICT_LABEL,
+  DEFAULT_TIMING_THRESHOLDS,
+  TIMING_TOLERANCE_MAX_MS,
+  TIMING_TOLERANCE_MIN_MS,
+  TIMING_TOLERANCE_STEP_MS,
+  buildTimingThresholds,
   type RhythmEvaluation,
   type RhythmGridMode,
   type RhythmSessionStats,
 } from '@/lib/rhythmEval';
+import {
+  Slider,
+  SliderControl,
+  SliderIndicator,
+  SliderThumb,
+  SliderTrack,
+} from '@ui-sdk/react/slider';
+import type { TimelineBeat, TimelineNote } from '@/lib/rhythmTimeline';
 import { cn } from '@/lib/utils';
 
 interface MidiRhythmPanelProps {
@@ -18,10 +31,17 @@ interface MidiRhythmPanelProps {
   onChangeGridMode: (mode: RhythmGridMode) => void;
   calibrationOffsetMs: number;
   onChangeCalibrationOffset: (offsetMs: number) => void;
+  toleranceMs?: number;
+  onChangeToleranceMs?: (toleranceMs: number) => void;
   onResetRhythmStats: () => void;
+  timelineBeats?: readonly TimelineBeat[];
+  timelineNotes?: readonly TimelineNote[];
   calibration?: MidiLatencyCalibrationState;
   className?: string;
 }
+
+const EMPTY_BEATS: readonly TimelineBeat[] = [];
+const EMPTY_NOTES: readonly TimelineNote[] = [];
 
 export function MidiRhythmPanel({
   isMetronomePlaying,
@@ -31,15 +51,15 @@ export function MidiRhythmPanel({
   onChangeGridMode,
   calibrationOffsetMs,
   onChangeCalibrationOffset,
+  toleranceMs = DEFAULT_TIMING_THRESHOLDS.onTimeMs,
+  onChangeToleranceMs,
   onResetRhythmStats,
+  timelineBeats = EMPTY_BEATS,
+  timelineNotes = EMPTY_NOTES,
   calibration,
   className,
 }: MidiRhythmPanelProps) {
-  const clampedDelta =
-    lastEvaluation?.deltaMs !== null && lastEvaluation?.deltaMs !== undefined
-      ? Math.max(-60, Math.min(60, lastEvaluation.deltaMs))
-      : 0;
-  const markerPercent = 50 + (clampedDelta / 60) * 45;
+  const showReset = rhythmStats.evaluatedCount > 0 || timelineNotes.length > 0;
 
   return (
     <div
@@ -62,7 +82,7 @@ export function MidiRhythmPanel({
           >
             {gridMode === 'main' ? 'Pulsos' : 'Subdivisión'}
           </Button>
-          {rhythmStats.evaluatedCount > 0 && (
+          {showReset && (
             <Button
               onClick={onResetRhythmStats}
               aria-label="Reiniciar métricas rítmicas"
@@ -74,45 +94,14 @@ export function MidiRhythmPanel({
         </div>
       </div>
 
-      <div className="space-y-1.5">
-        <div className="relative h-2.5 w-full rounded-full bg-stone-900 border border-stone-800 overflow-hidden">
-          <div
-            className="absolute inset-y-0 left-1/2 w-12 -translate-x-1/2 bg-emerald-500/20"
-            aria-hidden="true"
-          />
-          <div
-            className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-stone-500/60"
-            aria-hidden="true"
-          />
-          {lastEvaluation && lastEvaluation.deltaMs !== null && (
-            <div
-              style={{ left: `${markerPercent}%` }}
-              className={cn(
-                'absolute top-0.5 bottom-0.5 w-2 -translate-x-1/2 rounded-full transition-[left] duration-100',
-                lastEvaluation.verdict === 'perfect'
-                  ? 'bg-emerald-400'
-                  : lastEvaluation.verdict === 'ontime'
-                    ? 'bg-amber-300'
-                    : 'bg-rose-400'
-              )}
-            />
-          )}
-        </div>
-
-        <div className="flex items-center justify-between text-[11px] text-stone-400 tabular-nums">
-          <span>Temprano</span>
-          <span className="font-medium text-stone-200">
-            {!isMetronomePlaying && rhythmStats.evaluatedCount === 0
-              ? 'Inicia el metrónomo para evaluar'
-              : lastEvaluation
-                ? lastEvaluation.deltaMs !== null
-                  ? `${RHYTHM_VERDICT_LABEL[lastEvaluation.verdict]} (${lastEvaluation.deltaMs > 0 ? `+${lastEvaluation.deltaMs}` : lastEvaluation.deltaMs} ms)`
-                  : RHYTHM_VERDICT_LABEL.unmatched
-                : 'Esperando ataques...'}
-          </span>
-          <span>Tarde</span>
-        </div>
-      </div>
+      <RhythmTimeline
+        isMetronomePlaying={isMetronomePlaying}
+        gridMode={gridMode}
+        beats={timelineBeats}
+        notes={timelineNotes}
+        lastEvaluation={lastEvaluation}
+        toleranceMs={toleranceMs}
+      />
 
       <div className="grid grid-cols-3 gap-2 text-center">
         <div className="rounded-xl border border-stone-800/80 bg-stone-900/50 py-1.5 px-2">
@@ -136,6 +125,40 @@ export function MidiRhythmPanel({
           </p>
         </div>
       </div>
+
+      {onChangeToleranceMs && (
+        <div className="flex items-center justify-between gap-2 text-[11px] text-stone-400">
+          <span className="shrink-0 tabular-nums">
+            Tolerancia:{' '}
+            <span className="text-stone-200">±{toleranceMs} ms</span>
+            <span className="ml-1.5 text-[10px] text-stone-500">
+              (perf. ±{buildTimingThresholds(toleranceMs).perfectMs})
+            </span>
+          </span>
+          <div className="w-24">
+            <Slider
+              min={TIMING_TOLERANCE_MIN_MS}
+              max={TIMING_TOLERANCE_MAX_MS}
+              step={TIMING_TOLERANCE_STEP_MS}
+              value={toleranceMs}
+              onValueChange={(next) => {
+                const val = Array.isArray(next) ? next[0] : next;
+                onChangeToleranceMs(val);
+              }}
+            >
+              <SliderControl className="relative flex h-5 w-full touch-none items-center select-none">
+                <SliderTrack className="relative h-1.5 w-full rounded-full bg-stone-800">
+                  <SliderIndicator className="h-full rounded-full bg-emerald-400/80" />
+                  <SliderThumb
+                    aria-label="Tolerancia de sincronización en milisegundos"
+                    className="block h-3.5 w-3.5 -translate-x-1/2 rounded-full border-2 border-emerald-300 bg-stone-950 shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60"
+                  />
+                </SliderTrack>
+              </SliderControl>
+            </Slider>
+          </div>
+        </div>
+      )}
 
       <MidiCalibrationControls
         calibrationOffsetMs={calibrationOffsetMs}

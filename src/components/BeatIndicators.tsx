@@ -50,7 +50,7 @@ export function BeatIndicators({
         onClick={() => onCycleAccent(index)}
         aria-label={`Pulso ${index + 1}: ${ACCENT_LABEL[accent]}`}
         className={cn(
-          'relative flex flex-col items-center justify-center border transition-all duration-100 select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60',
+          'relative flex flex-col items-center justify-center border select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60',
           compact
             ? isMainBeat
               ? 'h-9 w-5 rounded-lg'
@@ -82,7 +82,7 @@ export function BeatIndicators({
           <span
             aria-hidden="true"
             className={cn(
-              'mb-1 h-1 w-4 rounded-full transition-colors',
+              'mb-1 h-1 w-4 rounded-full',
               accent === 'accent'
                 ? isActive && !isSilent
                   ? 'bg-stone-950/60'
