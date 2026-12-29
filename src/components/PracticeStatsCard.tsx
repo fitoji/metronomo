@@ -1,7 +1,17 @@
+import { useState } from 'react';
 import { Button } from '@ui-sdk/react/button';
-import { BarChart3, CalendarDays, Clock, Download, Flame, Upload } from 'lucide-react';
+import {
+  Dialog,
+  DialogBackdrop,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '@ui-sdk/react/dialog';
+import { BarChart3, CalendarDays, Clock, Download, Flame, Upload, X } from 'lucide-react';
 import BorderGlow from '@/components/BorderGlow';
 import Magnet from '@/components/Magnet';
+import { PracticeActivityChart } from '@/components/PracticeActivityChart';
 import { useDatabaseBackup } from '@/hooks/useDatabaseBackup';
 import { formatDuration } from '@/hooks/usePracticeTimer';
 import { formatStartTime, type MidiStatsSummary, type PracticeStatsSummary } from '@/lib/practiceStats';
@@ -25,6 +35,7 @@ export function PracticeStatsCard({
   onImportDb,
   embedded = false,
 }: PracticeStatsCardProps) {
+  const [chartDialogOpen, setChartDialogOpen] = useState(false);
   const {
     fileInputRef,
     busy,
@@ -89,6 +100,10 @@ export function PracticeStatsCard({
 
       {stats.recentDays.length > 0 ? (
         <div className="space-y-1.5">
+          <PracticeActivityChart
+            days={stats.recentDays}
+            onExpand={() => setChartDialogOpen(true)}
+          />
           <p className="text-[10px] font-medium uppercase tracking-wider text-stone-500">
             Últimos días
           </p>
@@ -217,6 +232,53 @@ export function PracticeStatsCard({
       <footer className="mt-3 pt-2.5 border-t border-stone-800/60 text-center text-[10px] tabular-nums text-stone-500">
         Metrónomo v{__APP_VERSION__}
       </footer>
+
+      <Dialog open={chartDialogOpen} onOpenChange={setChartDialogOpen}>
+        <DialogBackdrop className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm" />
+        <DialogContent className="fixed left-1/2 top-1/2 z-50 w-[94vw] max-w-4xl -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-stone-800 bg-[#191613] p-5 text-stone-100 shadow-2xl outline-none sm:p-6">
+          <div className="mb-4 flex items-start justify-between gap-3">
+            <div>
+              <DialogTitle className="text-base font-semibold text-stone-100">
+                Actividad de práctica
+              </DialogTitle>
+              <DialogDescription className="mt-0.5 text-xs text-stone-400">
+                Tiempo practicado y pomodoros completados por fecha. Pasa el cursor o usa las flechas para ver el detalle.
+              </DialogDescription>
+            </div>
+            <DialogClose
+              aria-label="Cerrar gráfico"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-stone-800 bg-stone-900/70 text-stone-400 transition-colors hover:border-amber-400/40 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </DialogClose>
+          </div>
+
+          <div className="mb-4 grid grid-cols-3 gap-2 sm:grid-cols-4">
+            <div className="rounded-xl border border-stone-800/80 bg-stone-950/50 px-3 py-2 text-center">
+              <p className="text-[10px] text-stone-400">Pomodoros</p>
+              <p className="text-lg font-bold tabular-nums text-amber-300">{livePomodoros}</p>
+            </div>
+            <div className="rounded-xl border border-stone-800/80 bg-stone-950/50 px-3 py-2 text-center">
+              <p className="text-[10px] text-stone-400">Tiempo total</p>
+              <p className="text-lg font-bold tabular-nums text-stone-100">
+                {formatDuration(liveTotalSeconds)}
+              </p>
+            </div>
+            <div className="rounded-xl border border-stone-800/80 bg-stone-950/50 px-3 py-2 text-center">
+              <p className="text-[10px] text-stone-400">Días activos</p>
+              <p className="text-lg font-bold tabular-nums text-amber-200">{stats.activeDays}</p>
+            </div>
+            <div className="hidden rounded-xl border border-stone-800/80 bg-stone-950/50 px-3 py-2 text-center sm:block">
+              <p className="text-[10px] text-stone-400">Racha</p>
+              <p className="text-lg font-bold tabular-nums text-amber-300">
+                {stats.currentStreakDays}d
+              </p>
+            </div>
+          </div>
+
+          <PracticeActivityChart days={stats.recentDays} expanded />
+        </DialogContent>
+      </Dialog>
     </div>
   );
 

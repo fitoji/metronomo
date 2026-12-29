@@ -243,8 +243,7 @@ export function StudioWorkspace({
           className={cn(
             'mx-auto flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-[#191613]/92 backdrop-blur-md lg:h-full',
             isOnlyScore && 'max-w-3xl',
-            slotCount === 1 && !isOnlyScore && 'max-w-md',
-            slotCount >= 2 && 'max-w-[1800px]'
+            slotCount === 1 && !isOnlyScore && 'max-w-md'
           )}
         >
           {slotCount <= 1 ? (
