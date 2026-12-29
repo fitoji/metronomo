@@ -1,9 +1,8 @@
-import { useRef, useState, type ChangeEvent } from 'react';
 import { Button } from '@ui-sdk/react/button';
 import { BarChart3, CalendarDays, Clock, Download, Flame, Upload } from 'lucide-react';
 import BorderGlow from '@/components/BorderGlow';
 import Magnet from '@/components/Magnet';
-import { InvalidPracticeBackupError } from '@/lib/practiceDb';
+import { useDatabaseBackup } from '@/hooks/useDatabaseBackup';
 import { formatDuration } from '@/hooks/usePracticeTimer';
 import { formatStartTime, type MidiStatsSummary, type PracticeStatsSummary } from '@/lib/practiceStats';
 
@@ -26,49 +25,13 @@ export function PracticeStatsCard({
   onImportDb,
   embedded = false,
 }: PracticeStatsCardProps) {
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [dbNotice, setDbNotice] = useState<{ text: string; isError?: boolean } | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  const handleExport = async () => {
-    setBusy(true);
-    try {
-      await onExportDb();
-      setDbNotice({ text: 'Base de datos descargada.' });
-    } catch {
-      setDbNotice({ text: 'No se pudo descargar la base de datos.', isError: true });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (!file) return;
-
-    setBusy(true);
-    try {
-      const raw = await file.text();
-      const inserted = await onImportDb(raw);
-      setDbNotice({
-        text:
-          inserted === 0
-            ? 'Sin sesiones nuevas (ya estaban cargadas).'
-            : `Importadas ${inserted} sesión${inserted === 1 ? '' : 'es'} nueva${inserted === 1 ? '' : 's'}.`,
-      });
-    } catch (error) {
-      setDbNotice({
-        text:
-          error instanceof InvalidPracticeBackupError
-            ? 'Archivo inválido. Usa un respaldo exportado aquí.'
-            : 'No se pudo guardar en la base de datos local.',
-        isError: true,
-      });
-    } finally {
-      setBusy(false);
-    }
-  };
+  const {
+    fileInputRef,
+    busy,
+    notice: dbNotice,
+    handleExport,
+    handleFileChange,
+  } = useDatabaseBackup({ onExportDb, onImportDb });
   const inner = (
     <div data-testid="practice-stats-card" className={embedded ? 'p-4' : 'p-5'}>
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">

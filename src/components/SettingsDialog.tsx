@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Button } from '@ui-sdk/react/button';
 import {
   Drawer,
@@ -20,6 +20,7 @@ import { Switch, SwitchThumb } from '@ui-sdk/react/switch';
 import { Toggle, ToggleGroup } from '@ui-sdk/react/toggle';
 import { Bell, Check, Database, Download, LayoutGrid, Music, Palette, Settings, Sparkles, Type, Upload, User, Volume2, X } from 'lucide-react';
 import Magnet from '@/components/Magnet';
+import { useDatabaseBackup } from '@/hooks/useDatabaseBackup';
 import { CARD_GAP_PX, MAX_CARD_GAP_PX, MIN_CARD_GAP_PX } from '@/lib/layout';
 import {
   DEFAULT_METRONOME_SOUND,
@@ -27,7 +28,6 @@ import {
   METRONOME_SOUNDS,
   type MetronomeSound,
 } from '@/lib/metronomeAudio';
-import { InvalidPracticeBackupError } from '@/lib/practiceDb';
 import {
   DEFAULT_FONT_SCALE,
   MAX_FONT_SCALE,
@@ -88,50 +88,13 @@ export function SettingsDialog({
 }: SettingsDialogProps) {
   const [open, setOpen] = useState(false);
   const [draftName, setDraftName] = useState(activeUser);
-  const [dbBusy, setDbBusy] = useState(false);
-  const [dbNotice, setDbNotice] = useState<{ text: string; isError?: boolean } | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-
-  const handleExportDbClick = async () => {
-    if (!onExportDb) return;
-    setDbBusy(true);
-    try {
-      await onExportDb();
-      setDbNotice({ text: 'Base de datos descargada.' });
-    } catch {
-      setDbNotice({ text: 'No se pudo descargar la base de datos.', isError: true });
-    } finally {
-      setDbBusy(false);
-    }
-  };
-
-  const handleImportFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (!file || !onImportDb) return;
-
-    setDbBusy(true);
-    try {
-      const raw = await file.text();
-      const inserted = await onImportDb(raw);
-      setDbNotice({
-        text:
-          inserted === 0
-            ? 'Sin sesiones nuevas (ya estaban cargadas).'
-            : `Importadas ${inserted} sesión${inserted === 1 ? '' : 'es'} nueva${inserted === 1 ? '' : 's'}.`,
-      });
-    } catch (error) {
-      setDbNotice({
-        text:
-          error instanceof InvalidPracticeBackupError
-            ? 'Archivo inválido. Usa un respaldo exportado aquí.'
-            : 'No se pudo guardar en la base de datos local.',
-        isError: true,
-      });
-    } finally {
-      setDbBusy(false);
-    }
-  };
+  const {
+    fileInputRef,
+    busy: dbBusy,
+    notice: dbNotice,
+    handleExport: handleExportDbClick,
+    handleFileChange: handleImportFileChange,
+  } = useDatabaseBackup({ onExportDb, onImportDb });
 
   useEffect(() => {
     if (open) {
