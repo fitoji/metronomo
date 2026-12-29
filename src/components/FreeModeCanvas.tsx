@@ -27,6 +27,7 @@ import { TempoPresets } from '@/components/TempoPresets';
 import type { GapPattern } from '@/lib/beatPatterns';
 import type { useCardLayout } from '@/hooks/useCardLayout';
 import type { useMidiInput } from '@/hooks/useMidiInput';
+import type { MidiLatencyCalibrationState } from '@/hooks/useMidiLatencyCalibration';
 import type { usePianoViewport } from '@/hooks/usePianoViewport';
 import type { usePracticeTimer } from '@/hooks/usePracticeTimer';
 import type { usePwa } from '@/hooks/usePwa';
@@ -120,6 +121,7 @@ interface FreeModeCanvasProps {
   midiCalibrationOffsetMs: number;
   onChangeMidiCalibration: (offsetMs: number) => void;
   onResetRhythmStats: () => void;
+  calibration?: MidiLatencyCalibrationState;
   soundDrawerOpen: boolean;
   onToggleSoundDrawer: () => void;
   pianoViewport: ReturnType<typeof usePianoViewport>;
@@ -199,6 +201,7 @@ export function FreeModeCanvas({
   midiCalibrationOffsetMs,
   onChangeMidiCalibration,
   onResetRhythmStats,
+  calibration,
   soundDrawerOpen,
   onToggleSoundDrawer,
   pianoViewport,
@@ -557,6 +560,7 @@ export function FreeModeCanvas({
                 calibrationOffsetMs={midiCalibrationOffsetMs}
                 onChangeCalibrationOffset={onChangeMidiCalibration}
                 onResetRhythmStats={onResetRhythmStats}
+                calibration={calibration}
                 onOpenSoundDrawer={onToggleSoundDrawer}
                 isSoundDrawerOpen={soundDrawerOpen}
                 onDockToStudio={layout.isDesktop ? onEnterStudioMode : undefined}

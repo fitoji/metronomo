@@ -17,6 +17,7 @@ import type {
   RhythmSessionStats,
 } from '@/lib/rhythmEval';
 import type { UseMidiInputResult } from '@/hooks/useMidiInput';
+import type { MidiLatencyCalibrationState } from '@/hooks/useMidiLatencyCalibration';
 import { cn } from '@/lib/utils';
 
 interface MidiPracticeCardProps {
@@ -29,6 +30,7 @@ interface MidiPracticeCardProps {
   calibrationOffsetMs: number;
   onChangeCalibrationOffset: (offsetMs: number) => void;
   onResetRhythmStats: () => void;
+  calibration?: MidiLatencyCalibrationState;
   onOpenSoundDrawer?: () => void;
   isSoundDrawerOpen?: boolean;
   onDockToStudio?: () => void;
@@ -58,6 +60,7 @@ export function MidiPracticeCard({
   calibrationOffsetMs,
   onChangeCalibrationOffset,
   onResetRhythmStats,
+  calibration,
   onOpenSoundDrawer,
   isSoundDrawerOpen = false,
   onDockToStudio,
@@ -406,6 +409,7 @@ export function MidiPracticeCard({
               calibrationOffsetMs={calibrationOffsetMs}
               onChangeCalibrationOffset={onChangeCalibrationOffset}
               onResetRhythmStats={onResetRhythmStats}
+              calibration={calibration}
             />
 
             {midi.status === 'connected' && onOpenSoundDrawer && (

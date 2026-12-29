@@ -33,6 +33,7 @@ import { useAppPreferences } from '@/hooks/useAppPreferences';
 import { useCardLayout } from '@/hooks/useCardLayout';
 import { useMetronomeEngine } from '@/hooks/useMetronomeEngine';
 import { useMidiInput } from '@/hooks/useMidiInput';
+import { useMidiLatencyCalibration } from '@/hooks/useMidiLatencyCalibration';
 import { useMidiRhythmEval } from '@/hooks/useMidiRhythmEval';
 import { useMidiSoundPresets } from '@/hooks/useMidiSoundPresets';
 import { useMidiSoundState } from '@/hooks/useMidiSoundState';
@@ -284,12 +285,30 @@ function App() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const layout = useCardLayout(containerRef, cardGap);
 
+  const calibrationOnsetRef = useRef<(timestamp: number) => boolean>(() => false);
+
   const midi = useMidiInput({
     onMidiEvent: (event) => {
-      if (event.type !== 'noteon' || !playingRef.current) return;
+      if (event.type !== 'noteon') return;
+      if (calibrationOnsetRef.current(event.timestamp)) return;
+      if (!playingRef.current) return;
       evaluateOnset(event.timestamp);
     },
   });
+
+  const calibration = useMidiLatencyCalibration({
+    midiConnected: midi.status === 'connected',
+    onBeforeStart: () => {
+      if (playingRef.current) {
+        handlePlayStop();
+      }
+    },
+    onApplyOffset: handleChangeMidiCalibration,
+  });
+
+  useEffect(() => {
+    calibrationOnsetRef.current = calibration.handleMidiOnset;
+  }, [calibration.handleMidiOnset]);
   useEffect(() => {
     onAfterStopRef.current = (stoppedBpm: number) => {
       if (midi.status !== 'connected') return;
@@ -830,6 +849,7 @@ function App() {
                   calibrationOffsetMs={midiCalibrationOffsetMs}
                   onChangeCalibrationOffset={handleChangeMidiCalibration}
                   onResetRhythmStats={handleResetRhythmStats}
+                  calibration={calibration}
                 />
               </div>
             ),
@@ -905,6 +925,7 @@ function App() {
           midiCalibrationOffsetMs={midiCalibrationOffsetMs}
           onChangeMidiCalibration={handleChangeMidiCalibration}
           onResetRhythmStats={handleResetRhythmStats}
+          calibration={calibration}
           soundDrawerOpen={soundDrawerOpen}
           onToggleSoundDrawer={() => setSoundDrawerOpen((prev) => !prev)}
           pianoViewport={pianoViewport}

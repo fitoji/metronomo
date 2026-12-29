@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { clampCalibrationOffsetMs } from '@/lib/midiCalibration';
 import {
   evaluateNoteOnset,
   shouldClusterOnset,
@@ -24,7 +25,7 @@ export function useMidiRhythmEval() {
     try {
       const raw = window.localStorage.getItem(MIDI_CALIBRATION_STORAGE_KEY);
       const parsed = raw ? Number(raw) : 0;
-      return Number.isFinite(parsed) ? Math.max(-100, Math.min(100, parsed)) : 0;
+      return clampCalibrationOffsetMs(parsed);
     } catch {
       return 0;
     }
@@ -45,7 +46,7 @@ export function useMidiRhythmEval() {
   );
 
   const handleChangeMidiCalibration = useCallback((offsetMs: number) => {
-    const clamped = Math.max(-100, Math.min(100, Math.round(offsetMs)));
+    const clamped = clampCalibrationOffsetMs(offsetMs);
     setMidiCalibrationOffsetMs(clamped);
     try {
       window.localStorage.setItem(MIDI_CALIBRATION_STORAGE_KEY, String(clamped));
