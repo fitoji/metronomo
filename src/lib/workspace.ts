@@ -1,17 +1,25 @@
 export type WorkspaceMode = 'free' | 'studio';
 export type StudioPanelId = 'metronome' | 'score' | 'pomodoro' | 'repertoire' | 'sync';
+export type StudioMinimizablePanelId = 'pomodoro' | 'repertoire' | 'sync';
 export type StudioPresetId = 'focus' | 'reading' | 'session' | 'piano';
 export type PianoDockSize = 'sm' | 'md' | 'lg';
 
 export const WORKSPACE_MODE_STORAGE_KEY = 'metronomo:workspace-mode:v1';
 export const STUDIO_PANELS_STORAGE_KEY = 'metronomo:studio-panels:v1';
 export const STUDIO_PRESET_STORAGE_KEY = 'metronomo:studio-preset:v1';
+export const STUDIO_MINIMIZED_STORAGE_KEY = 'metronomo:studio-minimized:v1';
 export const PIANO_COLLAPSED_STORAGE_KEY = 'metronomo:studio-piano-collapsed:v1';
 export const PIANO_HEIGHT_STORAGE_KEY = 'metronomo:studio-piano-height:v1';
 
 export const STUDIO_PANEL_ORDER: readonly StudioPanelId[] = [
   'metronome',
   'score',
+  'pomodoro',
+  'repertoire',
+  'sync',
+];
+
+export const STUDIO_MINIMIZABLE_PANELS: readonly StudioMinimizablePanelId[] = [
   'pomodoro',
   'repertoire',
   'sync',
@@ -139,6 +147,37 @@ export function writeStoredStudioPreset(preset: StudioPresetId | null): void {
     } else {
       window.localStorage.setItem(STUDIO_PRESET_STORAGE_KEY, preset);
     }
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+export function readStoredStudioMinimized(): StudioMinimizablePanelId[] {
+  try {
+    const raw = window.localStorage.getItem(STUDIO_MINIMIZED_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<StudioMinimizablePanelId>();
+    const valid: StudioMinimizablePanelId[] = [];
+    for (const id of parsed) {
+      if (
+        (STUDIO_MINIMIZABLE_PANELS as readonly string[]).includes(String(id)) &&
+        !seen.has(id as StudioMinimizablePanelId)
+      ) {
+        seen.add(id as StudioMinimizablePanelId);
+        valid.push(id as StudioMinimizablePanelId);
+      }
+    }
+    return valid;
+  } catch {
+    return [];
+  }
+}
+
+export function writeStoredStudioMinimized(panels: readonly StudioMinimizablePanelId[]): void {
+  try {
+    window.localStorage.setItem(STUDIO_MINIMIZED_STORAGE_KEY, JSON.stringify(panels));
   } catch {
     // Ignore storage errors.
   }

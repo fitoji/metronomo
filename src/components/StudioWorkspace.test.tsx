@@ -51,6 +51,7 @@ describe('StudioWorkspace', () => {
     const user = userEvent.setup();
     const onSelectPreset = vi.fn();
     const onTogglePanel = vi.fn();
+    const onToggleMinimizePanel = vi.fn();
     const onChangeDockSize = vi.fn();
     const onToggleCollapsed = vi.fn();
     const onToggleFullscreen = vi.fn();
@@ -59,6 +60,7 @@ describe('StudioWorkspace', () => {
     render(
       <StudioWorkspace
         activePanels={['metronome', 'sync']}
+        onToggleMinimizePanel={onToggleMinimizePanel}
         borderGlowEnabled={false}
         topBar={{
           workspaceMode: 'studio',
@@ -104,6 +106,9 @@ describe('StudioWorkspace', () => {
     expect(screen.queryByTestId('studio-panel-pomodoro')).toBeNull();
     expect(screen.getByText('+4 ms · Perfecto')).toBeTruthy();
 
+    await user.click(screen.getByRole('button', { name: 'Minimizar Sync' }));
+    expect(onToggleMinimizePanel).toHaveBeenCalledWith('sync');
+
     await user.click(screen.getByRole('button', { name: 'Enfoque' }));
     expect(onSelectPreset).toHaveBeenCalledWith('focus');
 
@@ -119,5 +124,83 @@ describe('StudioWorkspace', () => {
 
     await user.click(screen.getByRole('button', { name: 'Pantalla completa' }));
     expect(onToggleFullscreen).toHaveBeenCalledTimes(1);
+  });
+
+  test('renders minimized cards in a draggable dock below main panels and allows expanding', async () => {
+    const user = userEvent.setup();
+    const onToggleMinimizePanel = vi.fn();
+
+    render(
+      <StudioWorkspace
+        activePanels={['metronome', 'pomodoro', 'repertoire', 'sync']}
+        minimizedPanels={['repertoire', 'pomodoro']}
+        onToggleMinimizePanel={onToggleMinimizePanel}
+        onReorderMinimizedPanels={vi.fn()}
+        minimizedContent={{
+          pomodoro: <div>Pomodoro mini</div>,
+          repertoire: <div>Repertorio mini</div>,
+        }}
+        borderGlowEnabled={false}
+        topBar={{
+          workspaceMode: 'studio',
+          onChangeWorkspaceMode: vi.fn(),
+          activePreset: null,
+          onSelectPreset: vi.fn(),
+          activePanels: ['metronome', 'pomodoro', 'repertoire', 'sync'],
+          onTogglePanel: vi.fn(),
+          isOffline: false,
+          needRefresh: false,
+          onUpdateApp: vi.fn(),
+          canInstall: false,
+          onInstallApp: vi.fn(),
+          fullscreenSupported: false,
+          isFullscreen: false,
+          onToggleFullscreen: vi.fn(),
+          shortcutsSlot: null,
+          settingsSlot: null,
+        }}
+        pianoDock={{
+          midi: createMockMidi(),
+          viewport: createMockViewport(),
+          lastEvaluation: null,
+          dockSize: 'md',
+          onChangeDockSize: vi.fn(),
+          collapsed: false,
+          onToggleCollapsed: vi.fn(),
+          soundDrawerOpen: false,
+          onToggleSoundDrawer: vi.fn(),
+        }}
+        panels={{
+          metronome: <div>Metrónomo mock</div>,
+          score: <div>Atril mock</div>,
+          pomodoro: <div>Pomodoro mock</div>,
+          repertoire: <div>Repertorio mock</div>,
+          sync: <div>Sync mock</div>,
+        }}
+      />
+    );
+
+    expect(screen.getByTestId('studio-panel-metronome')).toBeTruthy();
+    expect(screen.getByTestId('studio-panel-sync')).toBeTruthy();
+    expect(screen.queryByTestId('studio-panel-pomodoro')).toBeNull();
+    expect(screen.queryByTestId('studio-panel-repertoire')).toBeNull();
+
+    const dock = screen.getByTestId('studio-minimized-dock');
+    const items = dock.querySelectorAll('[data-testid^="studio-minimized-"]');
+    expect(items[0].getAttribute('data-testid')).toBe('studio-minimized-repertoire');
+    expect(items[1].getAttribute('data-testid')).toBe('studio-minimized-pomodoro');
+    expect(screen.getByText('Pomodoro mini')).toBeTruthy();
+    expect(screen.getByText('Repertorio mini')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Mover Repertorio' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Mover Pomodoro' })).toBeTruthy();
+    expect(screen.getByTestId('studio-side-area')).toBeTruthy();
+    expect(
+      screen.getByRole('separator', {
+        name: 'Ajustar tamaño entre Metrónomo y panel lateral',
+      })
+    ).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Expandir Pomodoro' }));
+    expect(onToggleMinimizePanel).toHaveBeenCalledWith('pomodoro');
   });
 });

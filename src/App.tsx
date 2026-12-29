@@ -1,5 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, domAnimation, LazyMotion, m, useReducedMotion } from 'motion/react';
+import { Button } from '@ui-sdk/react/button';
+import { Progress, ProgressIndicator, ProgressTrack } from '@ui-sdk/react/progress';
+import { Gauge, Pause, Play, Square, Timer } from 'lucide-react';
 import type { DragEndEvent } from '@dnd-kit/core';
 import { FreeModeCanvas } from '@/components/FreeModeCanvas';
 import { MetronomePanel } from '@/components/MetronomePanel';
@@ -320,11 +323,14 @@ function App() {
     workspaceMode,
     studioPanels,
     studioPreset,
+    minimizedStudioPanels,
     pianoDockCollapsed,
     pianoDockSize,
     isFullscreen,
     fullscreenSupported,
     handleChangeWorkspaceMode,
+    handleToggleMinimizeStudioPanel,
+    handleReorderMinimizedStudioPanels,
     handleSelectStudioPreset,
     handleToggleStudioPanel,
     handleTogglePianoDockCollapsed,
@@ -554,6 +560,9 @@ function App() {
         <Suspense fallback={null}>
         <StudioWorkspace
           activePanels={studioPanels}
+          minimizedPanels={minimizedStudioPanels}
+          onToggleMinimizePanel={handleToggleMinimizeStudioPanel}
+          onReorderMinimizedPanels={handleReorderMinimizedStudioPanels}
           borderGlowEnabled={borderGlowEnabled}
           topBar={{
             workspaceMode,
@@ -583,6 +592,104 @@ function App() {
             onToggleCollapsed: handleTogglePianoDockCollapsed,
             soundDrawerOpen,
             onToggleSoundDrawer: () => setSoundDrawerOpen((prev) => !prev),
+          }}
+          minimizedContent={{
+            pomodoro: (
+              <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2 shrink-0">
+                  <Timer className="h-4 w-4 text-amber-300" aria-hidden="true" />
+                  <span className="text-lg font-bold tabular-nums tracking-tight text-amber-300">
+                    {String(practice.minutes).padStart(2, '0')}:
+                    {String(practice.seconds).padStart(2, '0')}
+                  </span>
+                </div>
+                <div className="hidden min-w-0 flex-1 items-center gap-3 sm:flex">
+                  <Progress
+                    value={practice.progress}
+                    aria-label="Progreso del pomodoro"
+                    className="w-28 shrink-0"
+                  >
+                    <ProgressTrack className="h-1.5 w-full overflow-hidden rounded-full bg-stone-800/80">
+                      <ProgressIndicator className="h-full rounded-full bg-gradient-to-r from-amber-500 to-amber-300 transition-[width] duration-300 ease-out" />
+                    </ProgressTrack>
+                  </Progress>
+                  <span className="truncate text-xs text-stone-400">
+                    {practice.studyTopic.trim() || `${practice.durationMinutes} min`}
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  onClick={practice.status === 'running' ? practice.pause : handleStartPractice}
+                  aria-label={
+                    practice.status === 'running'
+                      ? 'Pausar tiempo de práctica'
+                      : isCountingIn
+                        ? 'Cancelar cuenta previa'
+                        : 'Iniciar tiempo de práctica'
+                  }
+                  className={cn(
+                    'ml-auto flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60',
+                    practice.status === 'running'
+                      ? 'border border-orange-300/30 bg-orange-400/15 text-orange-300 hover:bg-orange-400/25'
+                      : 'bg-amber-400 text-stone-950 hover:bg-amber-300'
+                  )}
+                >
+                  {practice.status === 'running' ? (
+                    <Pause className="h-3.5 w-3.5 fill-current" />
+                  ) : isCountingIn ? (
+                    <Square className="h-3.5 w-3.5 fill-current" />
+                  ) : (
+                    <Play className="h-3.5 w-3.5 fill-current" />
+                  )}
+                </Button>
+              </div>
+            ),
+            repertoire: (
+              <div className="flex items-center gap-3 text-xs">
+                <span className="shrink-0 font-semibold text-stone-100">
+                  {activeRepertoireList?.name ?? 'General'}
+                </span>
+                <span className="shrink-0 font-semibold tabular-nums text-amber-300">
+                  {activeListDoneCount}/{activeListItems.length} · {dailyGoalProgress}%
+                </span>
+                <Progress
+                  value={dailyGoalProgress}
+                  aria-label="Progreso de meta diaria"
+                  className="hidden w-24 shrink-0 sm:block"
+                >
+                  <ProgressTrack className="h-1.5 w-full overflow-hidden rounded-full bg-stone-800/80">
+                    <ProgressIndicator className="h-full rounded-full bg-gradient-to-r from-amber-500 to-amber-300 transition-[width] duration-300 ease-out" />
+                  </ProgressTrack>
+                </Progress>
+                {nextPendingPreset && (
+                  <span className="hidden truncate text-stone-400 md:inline">
+                    Siguiente: <span className="text-stone-200">{nextPendingPreset.name}</span> (
+                    {nextPendingPreset.bpm} BPM)
+                  </span>
+                )}
+              </div>
+            ),
+            sync: (
+              <div className="flex items-center gap-3 text-xs">
+                <div className="flex shrink-0 items-center gap-1.5 font-semibold text-stone-100">
+                  <Gauge className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+                  <span>Sync</span>
+                </div>
+                <span className="tabular-nums text-amber-300">
+                  {rhythmStats.evaluatedCount > 0 ? `${rhythmStats.accuracyPct}%` : '--'}
+                </span>
+                <span className="tabular-nums text-stone-400">
+                  {rhythmStats.evaluatedCount > 0
+                    ? `${rhythmStats.avgOffsetMs > 0 ? `+${rhythmStats.avgOffsetMs}` : rhythmStats.avgOffsetMs} ms`
+                    : isPlaying
+                      ? 'Esperando ataques...'
+                      : 'Metrónomo detenido'}
+                </span>
+                <span className="ml-auto hidden tabular-nums text-stone-500 sm:inline">
+                  {rhythmStats.evaluatedCount} ataques
+                </span>
+              </div>
+            ),
           }}
           panels={{
             metronome:

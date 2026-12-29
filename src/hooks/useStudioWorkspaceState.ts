@@ -4,16 +4,19 @@ import {
   normalizeStudioPanels,
   readStoredPianoCollapsed,
   readStoredPianoDockSize,
+  readStoredStudioMinimized,
   readStoredStudioPanels,
   readStoredStudioPreset,
   readStoredWorkspaceMode,
   STUDIO_PRESETS,
   writeStoredPianoCollapsed,
   writeStoredPianoDockSize,
+  writeStoredStudioMinimized,
   writeStoredStudioPanels,
   writeStoredStudioPreset,
   writeStoredWorkspaceMode,
   type PianoDockSize,
+  type StudioMinimizablePanelId,
   type StudioPanelId,
   type StudioPresetId,
   type WorkspaceMode,
@@ -23,6 +26,9 @@ export function useStudioWorkspaceState(isDesktop: boolean) {
   const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>(readStoredWorkspaceMode);
   const [studioPanels, setStudioPanels] = useState<StudioPanelId[]>(readStoredStudioPanels);
   const [studioPreset, setStudioPreset] = useState<StudioPresetId | null>(readStoredStudioPreset);
+  const [minimizedStudioPanels, setMinimizedStudioPanels] = useState<StudioMinimizablePanelId[]>(
+    readStoredStudioMinimized
+  );
   const [pianoDockCollapsed, setPianoDockCollapsed] = useState<boolean>(readStoredPianoCollapsed);
   const [pianoDockSize, setPianoDockSize] = useState<PianoDockSize>(readStoredPianoDockSize);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(
@@ -36,6 +42,32 @@ export function useStudioWorkspaceState(isDesktop: boolean) {
     setWorkspaceMode(mode);
     writeStoredWorkspaceMode(mode);
   }, []);
+
+  const handleToggleMinimizeStudioPanel = useCallback(
+    (panelId: StudioMinimizablePanelId) => {
+      const next = minimizedStudioPanels.includes(panelId)
+        ? minimizedStudioPanels.filter((id) => id !== panelId)
+        : [...minimizedStudioPanels, panelId];
+      setMinimizedStudioPanels(next);
+      writeStoredStudioMinimized(next);
+    },
+    [minimizedStudioPanels]
+  );
+
+  const handleReorderMinimizedStudioPanels = useCallback(
+    (activeId: StudioMinimizablePanelId, overId: StudioMinimizablePanelId) => {
+      if (activeId === overId) return;
+      const oldIndex = minimizedStudioPanels.indexOf(activeId);
+      const newIndex = minimizedStudioPanels.indexOf(overId);
+      if (oldIndex === -1 || newIndex === -1) return;
+      const next = [...minimizedStudioPanels];
+      const [moved] = next.splice(oldIndex, 1);
+      next.splice(newIndex, 0, moved);
+      setMinimizedStudioPanels(next);
+      writeStoredStudioMinimized(next);
+    },
+    [minimizedStudioPanels]
+  );
 
   const handleSelectStudioPreset = useCallback((presetId: StudioPresetId) => {
     const found = STUDIO_PRESETS.find((p) => p.id === presetId);
@@ -120,11 +152,14 @@ export function useStudioWorkspaceState(isDesktop: boolean) {
     workspaceMode,
     studioPanels,
     studioPreset,
+    minimizedStudioPanels,
     pianoDockCollapsed,
     pianoDockSize,
     isFullscreen,
     fullscreenSupported,
     handleChangeWorkspaceMode,
+    handleToggleMinimizeStudioPanel,
+    handleReorderMinimizedStudioPanels,
     handleSelectStudioPreset,
     handleToggleStudioPanel,
     handleTogglePianoDockCollapsed,
