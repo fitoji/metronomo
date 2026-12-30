@@ -148,6 +148,7 @@ A focused dark-studio palette pairing **Warm Obsidian** surfaces with **Stage Go
 - **Desktop (`>= 1024px`):** Free-positioned draggable cards (`metronome` and `pomodoro`, max width `28rem` / `448px`) clamped inside the viewport with `24px` gap and persisted coordinates (`localStorage`), plus a `16px`-inset (`bottom-4 right-4`) floating utility cluster for **Reordenar** and **Configuración**.
 - **Mobile (`< 1024px`):** Single vertical column (`gap-6`, centered `max-w-md`) with drag handles hidden and the floating **Configuración** pill anchored at `bottom-4 right-4`.
 - **Card Rhythm:** `32px` inner padding (`p-8`) on primary cards (`24px` / `p-6` on `PracticeStatsCard` and `SettingsDialog`), `20px`–`32px` vertical rhythm between display readouts, controls, and action rows.
+- **Settings Drawer:** `1` column below `640px`, `2` columns from `640px` (`Perfil`, `Datos y respaldo`, `Audio` | `Apariencia`, `MIDI y práctica`), and `3` height-balanced columns from `1024px` where the drawer widens to `max-w-5xl` (`Perfil` + `Audio` | `Datos y respaldo` + `MIDI y práctica` | `Apariencia`). Sections are separated by a hairline divider; a sticky footer shows `Metrónomo v<version>`.
 
 ## Elevation & Depth
 **Lifted & Tactile** elevation: cards float over the animated `ParticleRays` backdrop using multi-layered ambient shadows and cursor-reactive `BorderGlow` edge lighting (`glowRadius` `32`–`36px`, `glowIntensity` `0.9`–`0.95`), while buttons lift toward the pointer with `Magnet` (`magnetStrength: 3`, `tilt: 11deg`, `scale: 1.06`).
