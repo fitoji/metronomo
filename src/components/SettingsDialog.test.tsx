@@ -1,7 +1,22 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SettingsDialog } from '@/components/SettingsDialog';
+import * as platform from '@/platform';
+
+vi.mock('@/platform', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/platform')>();
+  return {
+    ...actual,
+    getLocalDataDir: vi.fn().mockResolvedValue(null),
+    openLocalDataDir: vi.fn().mockResolvedValue(undefined),
+  };
+});
+
+beforeEach(() => {
+  vi.mocked(platform.getLocalDataDir).mockResolvedValue(null);
+  vi.mocked(platform.openLocalDataDir).mockClear();
+});
 
 function setInnerWidth(width: number) {
   Object.defineProperty(window, 'innerWidth', {
@@ -68,5 +83,21 @@ describe('SettingsDialog column layout', () => {
       ['Perfil', 'Datos y respaldo', 'Audio'],
       ['Apariencia', 'MIDI y práctica'],
     ]);
+  });
+
+  it('shows local data directory and opens it when requested', async () => {
+    setInnerWidth(1280);
+    vi.mocked(platform.getLocalDataDir).mockResolvedValue('/Users/fito/Documents/MetronomoFito');
+    const user = userEvent.setup();
+    renderDialog();
+
+    await user.click(screen.getByRole('button', { name: 'Configuración' }));
+
+    expect((await screen.findByTestId('data-dir-path')).textContent).toBe(
+      '/Users/fito/Documents/MetronomoFito'
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Abrir carpeta de datos' }));
+    expect(platform.openLocalDataDir).toHaveBeenCalledTimes(1);
   });
 });

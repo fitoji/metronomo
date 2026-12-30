@@ -13,6 +13,7 @@ import {
   Check,
   Database,
   Download,
+  FolderOpen,
   Settings,
   Upload,
   User,
@@ -41,6 +42,7 @@ import {
   type AppTheme,
   type ParticlesMode,
 } from '@/lib/visualEffects';
+import { getLocalDataDir, openLocalDataDir } from '@/platform';
 import { cn } from '@/lib/utils';
 
 export interface SettingsDialogProps {
@@ -128,6 +130,9 @@ export function SettingsDialog({
 }: SettingsDialogProps) {
   const [open, setOpen] = useState(false);
   const [draftName, setDraftName] = useState(activeUser);
+  const [dataDir, setDataDir] = useState<string | null>(null);
+  const [dataDirError, setDataDirError] = useState<string | null>(null);
+  const [openingDataDir, setOpeningDataDir] = useState(false);
   const isThreeColumn = useMinWidth(THREE_COLUMN_BREAKPOINT_PX);
   const {
     fileInputRef,
@@ -143,6 +148,40 @@ export function SettingsDialog({
     }
   }, [activeUser, open]);
 
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    setDataDirError(null);
+    void getLocalDataDir()
+      .then((dir) => {
+        if (!cancelled) {
+          setDataDir(dir);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setDataDir(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  const handleOpenDataDir = async () => {
+    setOpeningDataDir(true);
+    setDataDirError(null);
+    try {
+      await openLocalDataDir();
+    } catch (error) {
+      setDataDirError(
+        error instanceof Error ? error.message : 'No se pudo abrir la carpeta de datos.'
+      );
+    } finally {
+      setOpeningDataDir(false);
+    }
+  };
+
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     await onSelectUser(draftName);
@@ -155,7 +194,7 @@ export function SettingsDialog({
     setOpen(false);
   };
 
-  const hasDatos = Boolean(onExportDb || onImportDb);
+  const hasDatos = Boolean(onExportDb || onImportDb || dataDir);
   const hasAudio = Boolean(
     onChangeMetronomeSound || onChangeMetronomeVolume || onTogglePomodoroSound
   );
@@ -231,59 +270,94 @@ export function SettingsDialog({
     ),
     datos: hasDatos ? (
       <SettingsSection title="Datos y respaldo">
-        <SettingsField
-          icon={<Database className={settingsIconClass} aria-hidden="true" />}
-          label="Base de datos local"
-        >
-          <div className="space-y-2.5">
-            <div className="flex flex-wrap items-center gap-2">
-              {onExportDb && (
-                <Button
-                  type="button"
-                  onClick={() => void handleExportDbClick()}
-                  disabled={dbBusy}
-                  aria-label="Descargar respaldo de base de datos"
-                  className="flex h-10 min-w-[110px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-stone-700/80 bg-stone-950/60 px-3 text-xs font-medium text-stone-200 transition-colors hover:border-amber-400/35 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 disabled:opacity-40"
-                >
-                  <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  Descargar DB
-                </Button>
-              )}
-              {onImportDb && (
-                <>
-                  <Button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={dbBusy}
-                    aria-label="Cargar respaldo de base de datos"
-                    className="flex h-10 min-w-[110px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-amber-400/25 bg-amber-400/10 px-3 text-xs font-medium text-amber-300 transition-colors hover:bg-amber-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 disabled:opacity-40"
-                  >
-                    <Upload className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    Cargar DB
-                  </Button>
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept=".json,application/json"
-                    onChange={(e) => void handleImportFileChange(e)}
-                    aria-label="Seleccionar archivo de respaldo en configuración"
-                    className="hidden"
-                  />
-                </>
+        {dataDir && (
+          <SettingsField
+            icon={<FolderOpen className={settingsIconClass} aria-hidden="true" />}
+            label="Carpeta de datos"
+          >
+            <div className="space-y-2">
+              <p
+                title={dataDir}
+                data-testid="data-dir-path"
+                className="select-all break-all rounded-xl border border-stone-800 bg-stone-950/70 px-3 py-2 font-mono text-[11px] leading-relaxed text-stone-300"
+              >
+                {dataDir}
+              </p>
+              <p className="text-[11px] text-stone-400">
+                Guarda <span className="font-mono text-stone-300">settings.json</span> y{' '}
+                <span className="font-mono text-stone-300">metronomo-practice.db</span>.
+              </p>
+              <Button
+                type="button"
+                onClick={() => void handleOpenDataDir()}
+                disabled={openingDataDir}
+                aria-label="Abrir carpeta de datos"
+                className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-stone-700/80 bg-stone-950/60 px-3 text-xs font-medium text-stone-200 transition-colors hover:border-amber-400/35 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 disabled:opacity-40"
+              >
+                <FolderOpen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                Abrir carpeta
+              </Button>
+              {dataDirError && (
+                <p className="text-[11px] text-red-400">{dataDirError}</p>
               )}
             </div>
-            {dbNotice && (
-              <p
-                className={cn(
-                  'text-[11px]',
-                  dbNotice.isError ? 'text-red-400' : 'text-amber-300/90'
+          </SettingsField>
+        )}
+        {(onExportDb || onImportDb) && (
+          <SettingsField
+            icon={<Database className={settingsIconClass} aria-hidden="true" />}
+            label="Base de datos local"
+          >
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                {onExportDb && (
+                  <Button
+                    type="button"
+                    onClick={() => void handleExportDbClick()}
+                    disabled={dbBusy}
+                    aria-label="Descargar respaldo de base de datos"
+                    className="flex h-10 min-w-[110px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-stone-700/80 bg-stone-950/60 px-3 text-xs font-medium text-stone-200 transition-colors hover:border-amber-400/35 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 disabled:opacity-40"
+                  >
+                    <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    Descargar DB
+                  </Button>
                 )}
-              >
-                {dbNotice.text}
-              </p>
-            )}
-          </div>
-        </SettingsField>
+                {onImportDb && (
+                  <>
+                    <Button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={dbBusy}
+                      aria-label="Cargar respaldo de base de datos"
+                      className="flex h-10 min-w-[110px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-amber-400/25 bg-amber-400/10 px-3 text-xs font-medium text-amber-300 transition-colors hover:bg-amber-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 disabled:opacity-40"
+                    >
+                      <Upload className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      Cargar DB
+                    </Button>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept=".json,application/json"
+                      onChange={(e) => void handleImportFileChange(e)}
+                      aria-label="Seleccionar archivo de respaldo en configuración"
+                      className="hidden"
+                    />
+                  </>
+                )}
+              </div>
+              {dbNotice && (
+                <p
+                  className={cn(
+                    'text-[11px]',
+                    dbNotice.isError ? 'text-red-400' : 'text-amber-300/90'
+                  )}
+                >
+                  {dbNotice.text}
+                </p>
+              )}
+            </div>
+          </SettingsField>
+        )}
       </SettingsSection>
     ) : null,
     audio: hasAudio ? (
