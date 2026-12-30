@@ -1,6 +1,18 @@
 import { cleanup } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
 
+const nodeWebStreams = (
+  globalThis as {
+    process?: { getBuiltinModule?: (id: string) => Record<string, unknown> };
+  }
+).process?.getBuiltinModule?.('node:stream/web');
+if (nodeWebStreams) {
+  globalThis.ReadableStream ??= nodeWebStreams.ReadableStream as typeof ReadableStream;
+  globalThis.CompressionStream ??= nodeWebStreams.CompressionStream as typeof CompressionStream;
+  globalThis.DecompressionStream ??=
+    nodeWebStreams.DecompressionStream as typeof DecompressionStream;
+}
+
 vi.mock('virtual:pwa-register', () => ({
   registerSW: () => async () => {},
 }));
