@@ -54,6 +54,8 @@ export interface UseMidiInputResult {
   isBluetoothPort?: boolean;
   /** True when empirical inter-packet timing shows a >=99% 5 ms BLE lattice. */
   isBleLattice?: boolean;
+  /** Distinguishes manual button disconnect from unexpected cable/BLE loss. */
+  lastDisconnectReason?: 'manual' | 'unexpected' | null;
   connect: () => Promise<boolean | void>;
   disconnect: () => void;
   selectInput: (id: string) => void;
@@ -105,17 +107,20 @@ export function useMidiInput(
   );
   const [lastMessageAtMs, setLastMessageAtMs] = useState<number | null>(null);
   const [isBleLattice, setIsBleLattice] = useState(false);
+  const [lastDisconnectReason, setLastDisconnectReason] = useState<'manual' | 'unexpected' | null>(null);
 
   const incomingBankRef = useRef<{ msb: number; lsb: number }>({ msb: 0, lsb: 0 });
   const latticeTrackerRef = useRef(createTimingLatticeTracker());
   const onMidiEventRef = useRef(options.onMidiEvent);
   const selectedInputIdRef = useRef(selectedInputId);
   const selectedOutputIdRef = useRef(selectedOutputId);
+  const statusRef = useRef(status);
 
   useEffect(() => {
     onMidiEventRef.current = options.onMidiEvent;
     selectedInputIdRef.current = selectedInputId;
     selectedOutputIdRef.current = selectedOutputId;
+    statusRef.current = status;
   });
 
   const syncPorts = useCallback((snapshot: MidiPortsSnapshot) => {
@@ -126,6 +131,7 @@ export function useMidiInput(
 
     const currentInputId = selectedInputIdRef.current;
     let resolvedInputId: string | null;
+    const hadConnectedInput = Boolean(currentInputId && statusRef.current === 'connected');
     if (currentInputId && nextInputs.some((d) => d.id === currentInputId && d.state === 'connected')) {
       resolvedInputId = currentInputId;
     } else {
@@ -135,6 +141,9 @@ export function useMidiInput(
       const anyConnected = nextInputs.find((d) => d.state === 'connected');
       resolvedInputId =
         hardwareConnected?.id ?? anyConnected?.id ?? nextInputs[0]?.id ?? null;
+      if (hadConnectedInput && (!resolvedInputId || !nextInputs.some((d) => d.id === resolvedInputId && d.state === 'connected'))) {
+        setLastDisconnectReason('unexpected');
+      }
     }
     setSelectedInputId(resolvedInputId);
     void adapterRef.current.selectInput(resolvedInputId);
@@ -212,6 +221,7 @@ export function useMidiInput(
 
     try {
       const snapshot = await adapter.connect({ sysex: adapter.supportsSysEx() });
+      setLastDisconnectReason(null);
       syncPorts(snapshot);
       setStatus('connected');
       return snapshot.inputs.some((d) => d.state === 'connected');
@@ -240,6 +250,7 @@ export function useMidiInput(
     setLastMessageAtMs(null);
     resetTimingLatticeTracker(latticeTrackerRef.current);
     setIsBleLattice(false);
+    setLastDisconnectReason('manual');
     setErrorMessage(null);
     setStatus(adapterRef.current.isSupported() ? 'idle' : 'unsupported');
   }, []);
@@ -377,6 +388,7 @@ export function useMidiInput(
     lastMessageAtMs,
     isBluetoothPort,
     isBleLattice,
+    lastDisconnectReason,
     connect,
     disconnect,
     selectInput,

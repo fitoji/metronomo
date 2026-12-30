@@ -144,3 +144,48 @@ html[data-theme='jazz'] [data-testid='score-active-chord'] {
 html[data-theme='jazz'] [data-testid='score-staff-panel'] svg {
   filter: sepia(0.18);
 }
+
+[data-slot='toast']:not([data-type='success']) [data-show='success'],
+[data-slot='toast']:not([data-type='info']) [data-show='info'],
+[data-slot='toast']:not([data-type='warning']) [data-show='warning'],
+[data-slot='toast']:not([data-type='error']) [data-show='error'],
+[data-slot='toast']:not([data-type='loading']) [data-show='loading'] {
+  display: none;
+}
+
+@keyframes toast-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+[data-slot='toast'] {
+  animation: toast-rise-in 280ms var(--ease-out) both;
+  transition:
+    opacity 200ms var(--ease-out),
+    transform 220ms var(--ease-out);
+  will-change: transform, opacity;
+}
+
+[data-slot='toast'][data-closed],
+[data-slot='toast'][data-ending-style] {
+  opacity: 0;
+  transform: translateY(12px) scale(0.98);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot='toast'] {
+    animation: none;
+    transition: opacity 150ms ease;
+  }
+
+  [data-slot='toast'][data-closed],
+  [data-slot='toast'][data-ending-style] {
+    transform: none;
+  }
+}

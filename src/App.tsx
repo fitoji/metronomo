@@ -4,6 +4,8 @@ import { Button } from '@ui-sdk/react/button';
 import { Progress, ProgressIndicator, ProgressTrack } from '@ui-sdk/react/progress';
 import { Gauge, Pause, Play, Square, Timer } from 'lucide-react';
 import type { DragEndEvent } from '@dnd-kit/core';
+import { toast } from '@ui-sdk/react/toast';
+import { StudioToastRegion } from '@/components/StudioToastRegion';
 import { FreeModeCanvas } from '@/components/FreeModeCanvas';
 import { MetronomePanel } from '@/components/MetronomePanel';
 import { MidiRhythmPanel } from '@/components/MidiRhythmPanel';
@@ -340,6 +342,44 @@ function App() {
   const midiReplay = useMidiRetrospectiveReplay({
     sendFramesFallback: midi.sendRawFrames,
   });
+
+  const bleToastShownForPortRef = useRef<string | null>(null);
+  useEffect(() => {
+    const isBle = midi.status === 'connected' && Boolean(midi.isBluetoothPort || midi.isBleLattice);
+    if (!isBle) {
+      bleToastShownForPortRef.current = null;
+      return;
+    }
+    const portKey = `${midi.selectedInputId ?? 'default'}:${midi.isBleLattice ? 'lattice' : 'name'}`;
+    if (bleToastShownForPortRef.current === portKey) return;
+    bleToastShownForPortRef.current = portKey;
+    toast.warning('Bluetooth MIDI · rejilla 5 ms', {
+      description: 'Para máxima precisión al milisegundo, usa cable USB-B COMPUTER.',
+      duration: 7000,
+    });
+  }, [midi.status, midi.isBluetoothPort, midi.isBleLattice, midi.selectedInputId]);
+
+  const lastDisconnectToastRef = useRef<'manual' | 'unexpected' | null>(null);
+  useEffect(() => {
+    const reason = midi.lastDisconnectReason ?? null;
+    if (!reason) {
+      lastDisconnectToastRef.current = null;
+      return;
+    }
+    if (lastDisconnectToastRef.current === reason) return;
+    lastDisconnectToastRef.current = reason;
+    if (reason === 'manual') {
+      toast.info('Piano MIDI desconectado', {
+        description: 'Conexión cerrada correctamente.',
+        duration: 4000,
+      });
+    } else {
+      toast.error('Se perdió la conexión MIDI', {
+        description: 'Revisa el cable USB-B o si el piano entró en Auto-Off.',
+        duration: 7000,
+      });
+    }
+  }, [midi.lastDisconnectReason]);
 
   useEffect(() => {
     replayIsPlayingRef.current = midiReplay.isReplaying;
@@ -1052,6 +1092,7 @@ function App() {
         />
       </Suspense>
     </main>
+    <StudioToastRegion />
     </LazyMotion>
   );
 }

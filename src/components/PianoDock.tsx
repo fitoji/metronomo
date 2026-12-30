@@ -24,6 +24,7 @@ import {
 import { PianoKeyboard } from '@/components/PianoKeyboard';
 import { StudioSelect } from '@/components/StudioSelect';
 import { StudioTooltip } from '@/components/StudioTooltip';
+import { MidiConnectionHelpPopover } from '@/components/MidiConnectionHelpPopover';
 import type { MidiReplayControls } from '@/components/MidiPracticeCard';
 import type { StumbleSummary } from '@/lib/stumbles';
 import type { UseMidiInputResult } from '@/hooks/useMidiInput';
@@ -220,6 +221,8 @@ export function PianoDock({
                   </StudioTooltip>
                 </div>
               ))}
+
+            <MidiConnectionHelpPopover side="top" compact />
 
             {chord && (
               <span

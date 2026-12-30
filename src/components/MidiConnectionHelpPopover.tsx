@@ -31,20 +31,32 @@ const FP30X_CONNECTION_TIPS = [
   },
 ] as const;
 
-export function MidiConnectionHelpPopover() {
+export interface MidiConnectionHelpPopoverProps {
+  side?: 'top' | 'bottom';
+  compact?: boolean;
+}
+
+export function MidiConnectionHelpPopover({
+  side = 'bottom',
+  compact = false,
+}: MidiConnectionHelpPopoverProps = {}) {
   return (
     <Popover>
       <PopoverTrigger
         aria-label="Ayuda para conectar el Roland FP-30X"
         title="Ayuda para conectar el Roland FP-30X"
-        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-stone-700/80 bg-stone-900/80 text-stone-400 transition-colors hover:border-amber-400/40 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+        className={
+          compact
+            ? 'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-stone-800 bg-stone-900/80 text-stone-400 transition-colors hover:border-amber-400/40 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60'
+            : 'inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-stone-700/80 bg-stone-900/80 text-stone-400 transition-colors hover:border-amber-400/40 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60'
+        }
       >
-        <HelpCircle className="h-4 w-4" aria-hidden="true" />
+        <HelpCircle className={compact ? 'h-3.5 w-3.5' : 'h-4 w-4'} aria-hidden="true" />
       </PopoverTrigger>
 
       <PopoverContent
-        side="bottom"
-        align="end"
+        side={side}
+        align={compact ? 'start' : 'end'}
         sideOffset={8}
         className="z-50 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-amber-200/15 bg-[#191613] p-5 text-stone-100 shadow-2xl focus-visible:outline-none"
       >
