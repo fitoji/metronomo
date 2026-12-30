@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Button } from '@ui-sdk/react/button';
 import { Switch, SwitchThumb } from '@ui-sdk/react/switch';
 import { Toggle, ToggleGroup } from '@ui-sdk/react/toggle';
-import { AlertTriangle, Music2, PanelBottom, Piano, Plug, PlugZap, RotateCcw, Sliders } from 'lucide-react';
+import { AlertTriangle, History, Music2, PanelBottom, Piano, Plug, PlugZap, RotateCcw, Sliders, Square } from 'lucide-react';
 import { CardSurface } from '@/components/CardSurface';
 import { MidiConnectionHelpPopover } from '@/components/MidiConnectionHelpPopover';
 import { MidiRhythmPanel } from '@/components/MidiRhythmPanel';
@@ -18,9 +18,17 @@ import type {
   RhythmSessionStats,
 } from '@/lib/rhythmEval';
 import type { TimelineBeat, TimelineNote } from '@/lib/rhythmTimeline';
+import type { MidiDynamicsSummary } from '@/lib/midiDynamics';
+import type { StumbleSummary } from '@/lib/stumbles';
 import type { UseMidiInputResult } from '@/hooks/useMidiInput';
 import type { MidiLatencyCalibrationState } from '@/hooks/useMidiLatencyCalibration';
 import { cn } from '@/lib/utils';
+
+export interface MidiReplayControls {
+  isReplaying: boolean;
+  playLast: (windowMs: number) => boolean;
+  stop: () => void;
+}
 
 interface MidiPracticeCardProps {
   midi: UseMidiInputResult;
@@ -42,6 +50,10 @@ interface MidiPracticeCardProps {
   onDockToStudio?: () => void;
   borderGlowEnabled?: boolean;
   viewport?: UsePianoViewportResult;
+  replay?: MidiReplayControls;
+  stumbles?: StumbleSummary;
+  dynamics?: MidiDynamicsSummary;
+  onResetStumbles?: () => void;
 }
 
 type MidiCardView = 'keyboard' | 'score' | 'both';
@@ -78,6 +90,10 @@ export function MidiPracticeCard({
   onDockToStudio,
   borderGlowEnabled = true,
   viewport: externalViewport,
+  replay,
+  stumbles,
+  dynamics,
+  onResetStumbles,
 }: MidiPracticeCardProps) {
   const pressedNotes = Object.entries(midi.keyboard.pressedNotes)
     .map(([note, velocity]) => ({ note: Number(note), velocity }))
@@ -488,6 +504,78 @@ export function MidiPracticeCard({
               timelineNotes={timelineNotes}
               calibration={calibration}
             />
+
+            {midi.status === 'connected' && replay && (
+              <div
+                data-testid="midi-replay-controls"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-stone-800/80 bg-stone-950/60 px-3 py-2 text-[11px]"
+              >
+                <span className="inline-flex items-center gap-1.5 font-medium text-stone-300">
+                  <History className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+                  Replay
+                </span>
+                {replay.isReplaying ? (
+                  <Button
+                    onClick={replay.stop}
+                    aria-label="Detener replay"
+                    className="inline-flex items-center gap-1 rounded-lg border border-red-400/40 bg-red-500/15 px-2.5 py-1 text-[11px] font-medium text-red-200 transition-colors hover:bg-red-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+                  >
+                    <Square className="h-3 w-3" aria-hidden="true" />
+                    Detener
+                  </Button>
+                ) : (
+                  <div className="flex items-center gap-1">
+                    {[
+                      { label: '15 s', ms: 15_000 },
+                      { label: '30 s', ms: 30_000 },
+                      { label: '60 s', ms: 60_000 },
+                    ].map((opt) => (
+                      <Button
+                        key={opt.ms}
+                        onClick={() => replay.playLast(opt.ms)}
+                        aria-label={`Escuchar últimos ${opt.label}`}
+                        className="rounded-lg border border-stone-700/80 bg-stone-900/80 px-2 py-1 text-[11px] font-medium tabular-nums text-stone-200 transition-colors hover:border-amber-400/40 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+                      >
+                        {opt.label}
+                      </Button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {midi.status === 'connected' && stumbles && stumbles.totalNotes > 0 && (
+              <div
+                data-testid="midi-stumbles-summary"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-stone-800/80 bg-stone-950/60 px-3 py-2 text-[11px] text-stone-300"
+              >
+                <div className="flex flex-wrap items-center gap-2 tabular-nums">
+                  <span className="font-medium text-stone-200">
+                    Técnica: {stumbles.errorRatePer100}/100
+                  </span>
+                  <span className="text-stone-500">
+                    G:{stumbles.grabCount} D:{stumbles.doubleCount} B:{stumbles.brushCount}
+                  </span>
+                  {dynamics && dynamics.noteCount > 1 && (
+                    <span className="text-stone-400">
+                      CV {dynamics.velocityCvPct}%
+                      {dynamics.avgLegatoOverlapMs !== null
+                        ? ` · Leg ${dynamics.avgLegatoOverlapMs > 0 ? '+' : ''}${dynamics.avgLegatoOverlapMs} ms`
+                        : ''}
+                    </span>
+                  )}
+                </div>
+                {onResetStumbles && (
+                  <Button
+                    onClick={onResetStumbles}
+                    aria-label="Reiniciar métricas técnicas"
+                    className="rounded-lg border border-stone-800 px-1.5 py-0.5 text-[10px] text-stone-400 transition-colors hover:border-amber-400/35 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+                  >
+                    Reiniciar
+                  </Button>
+                )}
+              </div>
+            )}
 
             {midi.status === 'connected' && onOpenSoundDrawer && (
               <Button

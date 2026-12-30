@@ -34,7 +34,9 @@ import { useCardLayout } from '@/hooks/useCardLayout';
 import { useMetronomeEngine } from '@/hooks/useMetronomeEngine';
 import { useMidiInput } from '@/hooks/useMidiInput';
 import { useMidiLatencyCalibration } from '@/hooks/useMidiLatencyCalibration';
+import { useMidiRetrospectiveReplay } from '@/hooks/useMidiRetrospectiveReplay';
 import { useMidiRhythmEval } from '@/hooks/useMidiRhythmEval';
+import { useMidiStumbles } from '@/hooks/useMidiStumbles';
 import { useMidiSoundPresets } from '@/hooks/useMidiSoundPresets';
 import { useMidiSoundState } from '@/hooks/useMidiSoundState';
 import { usePianoViewport } from '@/hooks/usePianoViewport';
@@ -45,6 +47,7 @@ import { useStudioWorkspaceState } from '@/hooks/useStudioWorkspaceState';
 import { useVisualEffects } from '@/hooks/useVisualEffects';
 import { useWakeLock } from '@/hooks/useWakeLock';
 import { type CardId } from '@/lib/layout';
+import { getFileExportAdapter } from '@/platform';
 import {
   exportPracticeData,
   getActivePracticeUser,
@@ -291,14 +294,42 @@ function App() {
   const layout = useCardLayout(containerRef, cardGap);
 
   const calibrationOnsetRef = useRef<(timestamp: number) => boolean>(() => false);
+  const replayIsPlayingRef = useRef(false);
+  const replayRecordRef = useRef<(event: import('@/lib/midi').MidiEvent) => void>(() => {});
+  const midiStumbles = useMidiStumbles();
+  const midiStumblesRecordRef = useRef(midiStumbles.recordMidiEvent);
+  const currentBpmRef = useRef(bpm);
+  const currentSubdivisionsRef = useRef(timeSignature === '12/8' ? 3 : 1);
+
+  useEffect(() => {
+    midiStumblesRecordRef.current = midiStumbles.recordMidiEvent;
+    currentBpmRef.current = bpm;
+    currentSubdivisionsRef.current = timeSignature === '12/8' ? 3 : 1;
+  });
 
   const midi = useMidiInput({
     onMidiEvent: (event) => {
+      if (replayIsPlayingRef.current) return;
+      replayRecordRef.current(event);
+      midiStumblesRecordRef.current(
+        event,
+        playingRef.current ? currentBpmRef.current : null,
+        currentSubdivisionsRef.current
+      );
       if (event.type !== 'noteon') return;
       if (calibrationOnsetRef.current(event.timestamp)) return;
       if (!playingRef.current) return;
       evaluateOnset(event.timestamp, event.note, event.velocity);
     },
+  });
+
+  const midiReplay = useMidiRetrospectiveReplay({
+    sendFramesFallback: midi.sendRawFrames,
+  });
+
+  useEffect(() => {
+    replayIsPlayingRef.current = midiReplay.isReplaying;
+    replayRecordRef.current = midiReplay.recordEvent;
   });
 
   const hasActiveMidiInput =
@@ -482,17 +513,11 @@ function App() {
 
   const handleExportDb = useCallback(async () => {
     const payload = await exportPracticeData();
-    const blob = new Blob([JSON.stringify(payload, null, 2)], {
-      type: 'application/json',
-    });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `metronomo-practice-${new Date().toISOString().slice(0, 10)}.json`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
+    const fileExport = await getFileExportAdapter();
+    await fileExport.saveJsonFile(
+      `metronomo-practice-${new Date().toISOString().slice(0, 10)}.json`,
+      JSON.stringify(payload, null, 2)
+    );
   }, []);
 
   const handleImportDb = useCallback(
@@ -963,6 +988,10 @@ function App() {
           timelineBeats={timelineBeats}
           timelineNotes={timelineNotes}
           calibration={calibration}
+          midiReplay={midiReplay}
+          midiStumbles={midiStumbles.stumbles}
+          midiDynamics={midiStumbles.dynamics}
+          onResetMidiStumbles={midiStumbles.reset}
           soundDrawerOpen={soundDrawerOpen}
           onToggleSoundDrawer={() => setSoundDrawerOpen((prev) => !prev)}
           pianoViewport={pianoViewport}

@@ -28,6 +28,9 @@ import type { GapPattern } from '@/lib/beatPatterns';
 import type { useCardLayout } from '@/hooks/useCardLayout';
 import type { useMidiInput } from '@/hooks/useMidiInput';
 import type { MidiLatencyCalibrationState } from '@/hooks/useMidiLatencyCalibration';
+import type { MidiReplayControls } from '@/components/MidiPracticeCard';
+import type { MidiDynamicsSummary } from '@/lib/midiDynamics';
+import type { StumbleSummary } from '@/lib/stumbles';
 import type { usePianoViewport } from '@/hooks/usePianoViewport';
 import type { usePracticeTimer } from '@/hooks/usePracticeTimer';
 import type { usePwa } from '@/hooks/usePwa';
@@ -127,6 +130,10 @@ interface FreeModeCanvasProps {
   timelineBeats?: readonly TimelineBeat[];
   timelineNotes?: readonly TimelineNote[];
   calibration?: MidiLatencyCalibrationState;
+  midiReplay?: MidiReplayControls;
+  midiStumbles?: StumbleSummary;
+  midiDynamics?: MidiDynamicsSummary;
+  onResetMidiStumbles?: () => void;
   soundDrawerOpen: boolean;
   onToggleSoundDrawer: () => void;
   pianoViewport: ReturnType<typeof usePianoViewport>;
@@ -211,6 +218,10 @@ export function FreeModeCanvas({
   timelineBeats,
   timelineNotes,
   calibration,
+  midiReplay,
+  midiStumbles,
+  midiDynamics,
+  onResetMidiStumbles,
   soundDrawerOpen,
   onToggleSoundDrawer,
   pianoViewport,
@@ -574,6 +585,10 @@ export function FreeModeCanvas({
                 timelineBeats={timelineBeats}
                 timelineNotes={timelineNotes}
                 calibration={calibration}
+                replay={midiReplay}
+                stumbles={midiStumbles}
+                dynamics={midiDynamics}
+                onResetStumbles={onResetMidiStumbles}
                 onOpenSoundDrawer={onToggleSoundDrawer}
                 isSoundDrawerOpen={soundDrawerOpen}
                 onDockToStudio={layout.isDesktop ? onEnterStudioMode : undefined}

@@ -74,6 +74,7 @@ export interface UseMidiInputResult {
     durationMs?: number,
     channel1Based?: number
   ) => boolean;
+  sendRawFrames?: (frames: number[][]) => boolean;
   panic: () => void;
 }
 
@@ -346,6 +347,14 @@ export function useMidiInput(
     [outputs, selectedOutputId, status]
   );
 
+  const sendRawFrames = useCallback(
+    (frames: number[][]): boolean => {
+      if (status !== 'connected' || !selectedOutputId) return false;
+      return adapterRef.current.sendFrames(frames);
+    },
+    [selectedOutputId, status]
+  );
+
   const panic = useCallback(() => {
     setKeyboard(createEmptyMidiKeyboardState());
   }, []);
@@ -377,6 +386,7 @@ export function useMidiInput(
     sendRpn,
     resetControllers,
     sendNotePing,
+    sendRawFrames,
     panic,
   };
 }
