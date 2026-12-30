@@ -1,8 +1,10 @@
 use crate::clock;
 use midir::{Ignore, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::ipc::Channel;
 use tauri::State;
 
@@ -36,10 +38,18 @@ pub struct MidiNotePingOptions {
     pub channel1_based: u8,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScheduledMidiEvent {
+    pub offset_ms: f64,
+    pub data: Vec<u8>,
+}
+
 struct MidiInner {
     input_conn: Option<MidiInputConnection<()>>,
     output_conn: Option<Arc<Mutex<MidiOutputConnection>>>,
     channel: Option<Channel<NativeMidiMessage>>,
+    replay_cancel: Option<Arc<AtomicBool>>,
 }
 
 pub struct MidiState {
@@ -53,6 +63,7 @@ impl Default for MidiState {
                 input_conn: None,
                 output_conn: None,
                 channel: None,
+                replay_cancel: None,
             }),
         }
     }
@@ -118,6 +129,9 @@ pub fn midi_connect(
 #[tauri::command]
 pub fn midi_disconnect(state: State<'_, MidiState>) -> Result<(), String> {
     let mut inner = state.inner.lock().map_err(|e| e.to_string())?;
+    if let Some(flag) = inner.replay_cancel.take() {
+        flag.store(true, Ordering::SeqCst);
+    }
     inner.input_conn = None;
     inner.output_conn = None;
     inner.channel = None;
@@ -248,6 +262,90 @@ pub fn midi_send_note_ping(state: State<'_, MidiState>, options: MidiNotePingOpt
         if let Ok(mut out) = out_arc.lock() {
             let _ = out.send(&[0x80 | ch, note, 0]);
         }
+    });
+
+    true
+}
+
+fn release_channels(out_arc: &Arc<Mutex<MidiOutputConnection>>, channels: &HashSet<u8>) {
+    if let Ok(mut out) = out_arc.lock() {
+        for &ch in channels {
+            let c = ch & 0x0f;
+            let _ = out.send(&[0xb0 | c, 64, 0]);
+            let _ = out.send(&[0xb0 | c, 123, 0]);
+        }
+    }
+}
+
+#[tauri::command]
+pub fn midi_stop_sequence(state: State<'_, MidiState>) -> bool {
+    let Ok(mut inner) = state.inner.lock() else {
+        return false;
+    };
+    if let Some(flag) = inner.replay_cancel.take() {
+        flag.store(true, Ordering::SeqCst);
+        return true;
+    }
+    false
+}
+
+#[tauri::command]
+pub fn midi_play_sequence(
+    state: State<'_, MidiState>,
+    events: Vec<ScheduledMidiEvent>,
+) -> bool {
+    if events.is_empty() {
+        return false;
+    }
+
+    let Ok(mut inner) = state.inner.lock() else {
+        return false;
+    };
+    if let Some(prev_flag) = inner.replay_cancel.take() {
+        prev_flag.store(true, Ordering::SeqCst);
+    }
+    let Some(out_arc) = inner.output_conn.clone() else {
+        return false;
+    };
+
+    let cancel = Arc::new(AtomicBool::new(false));
+    inner.replay_cancel = Some(cancel.clone());
+    drop(inner);
+
+    let mut channels: HashSet<u8> = HashSet::new();
+    for ev in &events {
+        if let Some(&status) = ev.data.first() {
+            if (0x80..0xf0).contains(&status) {
+                channels.insert(status & 0x0f);
+            }
+        }
+    }
+
+    std::thread::spawn(move || {
+        let start = Instant::now();
+        for ev in events {
+            let target = start + Duration::from_secs_f64((ev.offset_ms.max(0.0)) / 1000.0);
+            loop {
+                if cancel.load(Ordering::SeqCst) {
+                    release_channels(&out_arc, &channels);
+                    return;
+                }
+                let now = Instant::now();
+                if now >= target {
+                    break;
+                }
+                let remaining = target - now;
+                std::thread::sleep(remaining.min(Duration::from_millis(10)));
+            }
+            if cancel.load(Ordering::SeqCst) {
+                release_channels(&out_arc, &channels);
+                return;
+            }
+            if let Ok(mut out) = out_arc.lock() {
+                let _ = out.send(&ev.data);
+            }
+        }
+        release_channels(&out_arc, &channels);
     });
 
     true
