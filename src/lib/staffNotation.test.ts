@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import {
   assignClef,
   foldMidiIntoComfortRange,
+  getKeySignatureGlyphs,
   getLedgerLines,
   layoutStaffNotes,
   midiToStaffPosition,
@@ -131,5 +132,14 @@ describe('staffNotation', () => {
     // In Bb major (2 flats), Bb prints nothing and B natural prints natural
     expect(midiToStaffPosition(70, 'flat', 'Bb').accidental).toBe('');
     expect(midiToStaffPosition(71, 'flat', 'Bb').accidental).toBe('natural');
+
+    // Visual key signature glyphs after the clefs
+    expect(getKeySignatureGlyphs('G', 'treble')).toEqual([{ kind: 'sharp', step: 38 }]); // F5
+    expect(getKeySignatureGlyphs('G', 'bass')).toEqual([{ kind: 'sharp', step: 24 }]); // F3
+    expect(getKeySignatureGlyphs('Bb', 'treble')).toEqual([
+      { kind: 'flat', step: 34 }, // B4
+      { kind: 'flat', step: 37 }, // E5
+    ]);
+    expect(getKeySignatureGlyphs('none', 'treble')).toEqual([]);
   });
 });

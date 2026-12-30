@@ -238,6 +238,31 @@ export function foldMidiIntoComfortRange(
   return { displayMidi: safeMidi, octaveShiftLabel: null };
 }
 
+export interface KeySignatureGlyph {
+  kind: 'sharp' | 'flat';
+  step: number;
+}
+
+const TREBLE_SHARP_STEPS = [38, 35, 39, 36, 33, 37, 34] as const; // F5 C5 G5 D5 A4 E5 B4
+const BASS_SHARP_STEPS = [24, 21, 25, 22, 19, 23, 20] as const; // F3 C3 G3 D3 A2 E3 B2
+const TREBLE_FLAT_STEPS = [34, 37, 33, 36, 32, 35, 31] as const; // B4 E5 A4 D5 G4 C5 F4
+const BASS_FLAT_STEPS = [20, 23, 19, 22, 18, 21, 17] as const; // B2 E3 A2 D3 G2 C3 F2
+
+export function getKeySignatureGlyphs(
+  keySignature: KeySignatureId,
+  clef: StaffClef
+): KeySignatureGlyph[] {
+  if (keySignature === 'none') return [];
+  const fifths = KEY_SIGNATURE_FIFTHS[keySignature];
+  if (fifths === 0) return [];
+  if (fifths > 0) {
+    const steps = clef === 'treble' ? TREBLE_SHARP_STEPS : BASS_SHARP_STEPS;
+    return steps.slice(0, fifths).map((step) => ({ kind: 'sharp', step }));
+  }
+  const steps = clef === 'treble' ? TREBLE_FLAT_STEPS : BASS_FLAT_STEPS;
+  return steps.slice(0, -fifths).map((step) => ({ kind: 'flat', step }));
+}
+
 export function midiToStaffPosition(
   midi: number,
   preference: AccidentalPreference = 'sharp',

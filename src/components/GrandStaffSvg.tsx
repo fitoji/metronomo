@@ -1,9 +1,11 @@
 import {
   BASS_BOTTOM_STEP,
   BASS_TOP_STEP,
+  getKeySignatureGlyphs,
   TREBLE_BOTTOM_STEP,
   TREBLE_TOP_STEP,
   type ClefMode,
+  type KeySignatureId,
   type LaidOutStaffNote,
   type StaffClef,
 } from '@/lib/staffNotation';
@@ -135,13 +137,16 @@ function StaffSection({
   clef,
   topLineY,
   notes,
+  keySignature = 'none',
 }: {
   clef: StaffClef;
   topLineY: number;
   notes: LaidOutStaffNote[];
+  keySignature?: KeySignatureId;
 }) {
   const topLineStep = clef === 'treble' ? TREBLE_TOP_STEP : BASS_TOP_STEP;
   const bottomLineStep = clef === 'treble' ? TREBLE_BOTTOM_STEP : BASS_BOTTOM_STEP;
+  const keyGlyphs = getKeySignatureGlyphs(keySignature, clef);
   const lineSteps = [
     topLineStep,
     topLineStep - 2,
@@ -180,6 +185,21 @@ function StaffSection({
         <TrebleClefGlyph x={STAFF_LEFT_X + 6} topLineY={topLineY} />
       ) : (
         <BassClefGlyph x={STAFF_LEFT_X + 6} topLineY={topLineY} />
+      )}
+
+      {keyGlyphs.length > 0 && (
+        <g data-key-signature={keySignature} data-clef={clef} aria-hidden="true">
+          {keyGlyphs.map((glyph, idx) => (
+            <AccidentalGlyph
+              key={`${clef}-ks-${idx}-${glyph.step}`}
+              kind={glyph.kind}
+              x={84 + idx * 10}
+              y={stepToY(glyph.step, topLineStep, topLineY)}
+              color="#d6d3d1"
+              opacity={0.9}
+            />
+          ))}
+        </g>
       )}
 
       {Array.from(ledgerSet).map((step) => {
@@ -263,6 +283,7 @@ export interface GrandStaffSvgProps {
   bassNotes: LaidOutStaffNote[];
   ariaLabel: string;
   compact?: boolean;
+  keySignature?: KeySignatureId;
 }
 
 export function GrandStaffSvg({
@@ -271,6 +292,7 @@ export function GrandStaffSvg({
   bassNotes,
   ariaLabel,
   compact = false,
+  keySignature = 'none',
 }: GrandStaffSvgProps) {
   const isGrand = clefMode === 'grand';
   const viewBoxHeight = isGrand ? 210 : 120;
@@ -296,11 +318,21 @@ export function GrandStaffSvg({
       )}
 
       {(isGrand || clefMode === 'treble') && (
-        <StaffSection clef="treble" topLineY={trebleTopY} notes={trebleNotes} />
+        <StaffSection
+          clef="treble"
+          topLineY={trebleTopY}
+          notes={trebleNotes}
+          keySignature={keySignature}
+        />
       )}
 
       {(isGrand || clefMode === 'bass') && (
-        <StaffSection clef="bass" topLineY={bassTopY} notes={bassNotes} />
+        <StaffSection
+          clef="bass"
+          topLineY={bassTopY}
+          notes={bassNotes}
+          keySignature={keySignature}
+        />
       )}
     </svg>
   );

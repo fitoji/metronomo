@@ -428,6 +428,7 @@ export function ScoreStaffPanel({
           bassNotes={layout.bass}
           ariaLabel={ariaLabel}
           compact={compact}
+          keySignature={keySignature}
         />
       </div>
 
