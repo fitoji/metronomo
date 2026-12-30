@@ -87,15 +87,16 @@ El hook crea automáticamente un commit `chore(release): vX.Y.Z` actualizando `p
    git commit -m "fix: descripción del cambio"
    ```
    El hook `post-commit` actualizará `package.json` con la nueva versión.
-3. **Genera el build después del commit** (para que `dist/` incluya el nuevo `__APP_VERSION__` y regenere `sw.js`):
+3. **Genera el build después del commit** (para que el bundle de `.cloudflare/output/v1/workers/default/assets` incluya el nuevo `__APP_VERSION__` y regenere `sw.js`):
    ```bash
-   pnpm run build
+   npx cf build
    ```
 4. **Despliega en Cloudflare Workers y sube a GitHub:**
    ```bash
-   npx wrangler deploy
+   npx cf deploy
    git push
    ```
+   *(También puedes usar `pnpm deploy`, que ejecuta `cf build && cf deploy` en un solo paso. Si es tu primera vez con `cf`, inicia sesión antes con `npx cf auth login`.)*
 
 ## Actualización de la PWA instalada
 

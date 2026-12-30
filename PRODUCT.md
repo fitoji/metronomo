@@ -32,7 +32,7 @@ A precision metronome paired with a 100% local-first, multi-user practice databa
 - **Hard constraints:**
   - 100% local-first: no backend server, no authentication/passwords, no cloud database.
   - Cross-origin isolation headers (`COOP: same-origin`, `COEP: require-corp`) required for Turso WASM (`public/_headers` and `vite.config.ts`).
-  - Deployed as static assets on Cloudflare Workers (`wrangler.jsonc`, worker name `metronomo`).
+  - Deployed as static assets on Cloudflare Workers (`cloudflare.config.ts`, worker name `metronomo`).
   - Spanish (`es-ES`) interface copy.
 
 ## Brand Commitments
