@@ -34,11 +34,9 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Play,
   RefreshCw,
   RotateCcw,
   Sliders,
-  Square,
   Star,
   Trash2,
   Volume2,
@@ -67,7 +65,6 @@ import {
   balancePanelDisplayLR,
   BRILLIANCE_OPTIONS,
   DEFAULT_ROLAND_KEYBOARD_MODE_STATE,
-  DEFAULT_ROLAND_METRONOME_STATE,
   DEFAULT_ROLAND_PIANO_SETTINGS,
   KEY_TOUCH_OPTIONS,
   KEYBOARD_MODE_OPTIONS,
@@ -75,9 +72,6 @@ import {
   MASTER_TUNING_MIN_HZ,
   MASTER_TUNING_REF_HZ,
   MASTER_VOLUME_DT1_MAX,
-  METRONOME_BEAT_OPTIONS,
-  METRONOME_PATTERN_OPTIONS,
-  METRONOME_TONE_OPTIONS,
   TWIN_PIANO_MODE_OPTIONS,
 } from '@/lib/rolandSysex';
 import { midiNumberToNoteName } from '@/lib/midi';
@@ -247,8 +241,6 @@ export function MidiSoundDrawer({
   const pianoSettings = midi.pianoSettings ?? DEFAULT_ROLAND_PIANO_SETTINGS;
   const keyboardModeState =
     midi.keyboardModeState ?? DEFAULT_ROLAND_KEYBOARD_MODE_STATE;
-  const pianoMetronomeState =
-    midi.pianoMetronomeState ?? DEFAULT_ROLAND_METRONOME_STATE;
   const canUseSysexSettings =
     midi.status === 'connected' &&
     Boolean(midi.selectedOutputId) &&
@@ -1135,155 +1127,6 @@ export function MidiSoundDrawer({
                           : `${st > 0 ? `+${st}` : st} st`,
                     };
                   })}
-                />
-              </div>
-            </div>
-          </div>
-
-          <div className="space-y-3 border-t border-stone-800/70 pt-3">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-[11px] font-medium text-stone-300">
-                Metrónomo interno (FP-30X)
-              </p>
-              <Button
-                onClick={() =>
-                  midi.setPianoMetronomeOn?.(!pianoMetronomeState.on)
-                }
-                disabled={!canUseSysexSettings}
-                aria-pressed={pianoMetronomeState.on}
-                aria-label={
-                  pianoMetronomeState.on
-                    ? 'Detener metrónomo del piano'
-                    : 'Iniciar metrónomo del piano'
-                }
-                className={cn(
-                  'inline-flex h-6 items-center gap-1 rounded-lg border px-2 text-[10px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 disabled:opacity-40',
-                  pianoMetronomeState.on
-                    ? 'border-amber-400/50 bg-amber-400/20 text-amber-200'
-                    : 'border-stone-700/80 bg-stone-900 text-stone-300 hover:border-amber-400/35 hover:text-amber-200'
-                )}
-              >
-                {pianoMetronomeState.on ? (
-                  <>
-                    <Square className="h-2.5 w-2.5 fill-current" aria-hidden="true" />
-                    <span>Detener</span>
-                  </>
-                ) : (
-                  <>
-                    <Play className="h-2.5 w-2.5 fill-current" aria-hidden="true" />
-                    <span>Iniciar</span>
-                  </>
-                )}
-              </Button>
-            </div>
-
-            <div className={cn('space-y-3', !canUseSysexSettings && 'opacity-55')}>
-              <div className="space-y-1">
-                <div className="flex items-center justify-between text-[11px] text-stone-400">
-                  <span>Tempo del piano</span>
-                  <span className="font-medium tabular-nums text-stone-200">
-                    {pianoMetronomeState.bpm} BPM
-                  </span>
-                </div>
-                <Slider
-                  min={10}
-                  max={500}
-                  step={1}
-                  disabled={!canUseSysexSettings}
-                  value={pianoMetronomeState.bpm}
-                  onValueChange={(next) => {
-                    const val = Array.isArray(next) ? next[0] : next;
-                    midi.setPianoMetronomeTempo?.(val);
-                  }}
-                >
-                  <SliderControl className="relative flex h-5 w-full touch-none items-center select-none">
-                    <SliderTrack className="relative h-1.5 w-full rounded-full bg-stone-800">
-                      <SliderIndicator className="h-full rounded-full bg-amber-400" />
-                      <SliderThumb
-                        aria-label="Tempo del metrónomo del piano"
-                        className="block h-3.5 w-3.5 -translate-x-1/2 rounded-full border-2 border-amber-300 bg-stone-950 shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
-                      />
-                    </SliderTrack>
-                  </SliderControl>
-                </Slider>
-              </div>
-
-              <div className="space-y-1">
-                <div className="flex items-center justify-between text-[11px] text-stone-400">
-                  <span>Volumen click</span>
-                  <span className="font-medium tabular-nums text-stone-200">
-                    {pianoMetronomeState.volume}
-                  </span>
-                </div>
-                <Slider
-                  min={0}
-                  max={10}
-                  step={1}
-                  disabled={!canUseSysexSettings}
-                  value={pianoMetronomeState.volume}
-                  onValueChange={(next) => {
-                    const val = Array.isArray(next) ? next[0] : next;
-                    midi.setPianoMetronomeVolume?.(val);
-                  }}
-                >
-                  <SliderControl className="relative flex h-5 w-full touch-none items-center select-none">
-                    <SliderTrack className="relative h-1.5 w-full rounded-full bg-stone-800">
-                      <SliderIndicator className="h-full rounded-full bg-amber-400" />
-                      <SliderThumb
-                        aria-label="Volumen del metrónomo del piano"
-                        className="block h-3.5 w-3.5 -translate-x-1/2 rounded-full border-2 border-amber-300 bg-stone-950 shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
-                      />
-                    </SliderTrack>
-                  </SliderControl>
-                </Slider>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <div className="space-y-1 text-[10px] text-stone-400">
-                  <span>Sonido</span>
-                  <StudioSelect
-                    ariaLabel="Sonido del metrónomo del piano"
-                    value={String(pianoMetronomeState.tone)}
-                    onValueChange={(val) => {
-                      if (canUseSysexSettings)
-                        midi.setPianoMetronomeTone?.(Number(val));
-                    }}
-                    options={METRONOME_TONE_OPTIONS.map((opt) => ({
-                      value: String(opt.value),
-                      label: opt.label,
-                    }))}
-                  />
-                </div>
-                <div className="space-y-1 text-[10px] text-stone-400">
-                  <span>Compás</span>
-                  <StudioSelect
-                    ariaLabel="Compás del metrónomo del piano"
-                    value={String(pianoMetronomeState.beat)}
-                    onValueChange={(val) => {
-                      if (canUseSysexSettings)
-                        midi.setPianoMetronomeBeat?.(Number(val));
-                    }}
-                    options={METRONOME_BEAT_OPTIONS.map((opt) => ({
-                      value: String(opt.value),
-                      label: opt.label,
-                    }))}
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1 text-[10px] text-stone-400">
-                <span>Patrón rítmico</span>
-                <StudioSelect
-                  ariaLabel="Patrón del metrónomo del piano"
-                  value={String(pianoMetronomeState.pattern)}
-                  onValueChange={(val) => {
-                    if (canUseSysexSettings)
-                      midi.setPianoMetronomePattern?.(Number(val));
-                  }}
-                  options={METRONOME_PATTERN_OPTIONS.map((opt) => ({
-                    value: String(opt.value),
-                    label: opt.label,
-                  }))}
                 />
               </div>
             </div>

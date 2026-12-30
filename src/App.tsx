@@ -8,6 +8,10 @@ import { toast } from '@ui-sdk/react/toast';
 import { StudioToastRegion } from '@/components/StudioToastRegion';
 import { FreeModeCanvas } from '@/components/FreeModeCanvas';
 import { MetronomePanel } from '@/components/MetronomePanel';
+import type {
+  MetronomeEngine,
+  PianoMetronomeBinding,
+} from '@/components/PianoMetronomeControls';
 import { MidiRhythmPanel } from '@/components/MidiRhythmPanel';
 import ParticleRays from '@/components/ParticleRays';
 import { PomodoroPanel } from '@/components/PomodoroPanel';
@@ -39,6 +43,9 @@ const StudioWorkspace = lazy(() =>
 );
 import { useAppPreferences } from '@/hooks/useAppPreferences';
 import { parseMidiMessage } from '@/lib/midi';
+import {
+  DEFAULT_ROLAND_METRONOME_STATE,
+} from '@/lib/rolandSysex';
 import {
   KEY_SIGNATURES,
   writeStoredHandSplitMode,
@@ -391,6 +398,190 @@ function App() {
       return DEFAULT_LEGATO_TARGET_MS;
     }
   });
+
+  const canUsePianoMetronome =
+    midi.status === 'connected' &&
+    Boolean(midi.selectedOutputId) &&
+    Boolean(midi.sysexEnabled);
+  const [metronomeEngine, setMetronomeEngine] =
+    useState<MetronomeEngine>('app');
+  const [shadowClockEnabled, setShadowClockEnabled] = useState(true);
+  const savedMuteBeforePianoRef = useRef<boolean | null>(null);
+
+  const effectiveMetronomeEngine: MetronomeEngine = canUsePianoMetronome
+    ? metronomeEngine
+    : 'app';
+  const pianoMetronomeState =
+    midi.pianoMetronomeState ?? DEFAULT_ROLAND_METRONOME_STATE;
+
+  const restoreLocalMute = useCallback(() => {
+    if (savedMuteBeforePianoRef.current !== null) {
+      const shouldBeMuted = savedMuteBeforePianoRef.current;
+      savedMuteBeforePianoRef.current = null;
+      if (isMuted !== shouldBeMuted) {
+        toggleMute();
+      }
+    }
+  }, [isMuted, toggleMute]);
+
+  useEffect(() => {
+    if (!canUsePianoMetronome && metronomeEngine === 'piano') {
+      setMetronomeEngine('app');
+      restoreLocalMute();
+    }
+  }, [canUsePianoMetronome, metronomeEngine, restoreLocalMute]);
+
+  const handleChangeMetronomeEngine = useCallback(
+    (nextEngine: MetronomeEngine) => {
+      if (nextEngine === metronomeEngine) return;
+      if (nextEngine === 'piano') {
+        if (!canUsePianoMetronome) return;
+        if (savedMuteBeforePianoRef.current === null) {
+          savedMuteBeforePianoRef.current = isMuted;
+        }
+        if (!isMuted) {
+          toggleMute();
+        }
+        midi.setPianoMetronomeTempo?.(bpm);
+        const beatIndexMap: Record<string, number> = {
+          '2/4': 1,
+          '3/4': 2,
+          '4/4': 3,
+          '5/4': 4,
+          '6/4': 5,
+        };
+        const mappedBeat = beatIndexMap[timeSignature];
+        if (mappedBeat !== undefined) {
+          midi.setPianoMetronomeBeat?.(mappedBeat);
+        }
+        if (isPlaying) {
+          midi.setPianoMetronomeOn?.(true);
+        }
+        setMetronomeEngine('piano');
+      } else {
+        midi.setPianoMetronomeOn?.(false);
+        setMetronomeEngine('app');
+        restoreLocalMute();
+      }
+    },
+    [
+      bpm,
+      canUsePianoMetronome,
+      isMuted,
+      isPlaying,
+      metronomeEngine,
+      midi,
+      restoreLocalMute,
+      timeSignature,
+      toggleMute,
+    ]
+  );
+
+  const handleUnifiedPlayStop = useCallback(() => {
+    if (effectiveMetronomeEngine === 'piano') {
+      const nextOn = !pianoMetronomeState.on;
+      midi.setPianoMetronomeOn?.(nextOn);
+      if (shadowClockEnabled) {
+        if (nextOn !== isPlaying) {
+          handlePlayStop();
+        }
+      } else if (isPlaying) {
+        handlePlayStop();
+      }
+      return;
+    }
+    handlePlayStop();
+  }, [
+    effectiveMetronomeEngine,
+    handlePlayStop,
+    isPlaying,
+    midi,
+    pianoMetronomeState.on,
+    shadowClockEnabled,
+  ]);
+
+  const handleUnifiedChangeBpm = useCallback(
+    (nextBpm: number) => {
+      changeBpm(nextBpm);
+      if (effectiveMetronomeEngine === 'piano') {
+        midi.setPianoMetronomeTempo?.(nextBpm);
+      }
+    },
+    [changeBpm, effectiveMetronomeEngine, midi]
+  );
+
+  const handleUnifiedStepScale = useCallback(
+    (direction: 1 | -1) => {
+      stepScale(direction);
+    },
+    [stepScale]
+  );
+
+  const prevEngineBpmRef = useRef(bpm);
+  useEffect(() => {
+    if (prevEngineBpmRef.current === bpm) return;
+    prevEngineBpmRef.current = bpm;
+    if (effectiveMetronomeEngine === 'piano') {
+      midi.setPianoMetronomeTempo?.(bpm);
+    }
+  }, [bpm, effectiveMetronomeEngine, midi]);
+
+  const handleToggleShadowClock = useCallback(
+    (enabled: boolean) => {
+      setShadowClockEnabled(enabled);
+      if (effectiveMetronomeEngine === 'piano') {
+        if (!enabled && isPlaying) {
+          handlePlayStop();
+        } else if (enabled && pianoMetronomeState.on && !isPlaying) {
+          handlePlayStop();
+        }
+      }
+    },
+    [
+      effectiveMetronomeEngine,
+      handlePlayStop,
+      isPlaying,
+      pianoMetronomeState.on,
+    ]
+  );
+
+  const handlePianoMetronomeSetOn = useCallback(
+    (nextOn: boolean) => {
+      midi.setPianoMetronomeOn?.(nextOn);
+      if (effectiveMetronomeEngine === 'piano' && shadowClockEnabled) {
+        if (nextOn !== isPlaying) {
+          handlePlayStop();
+        }
+      }
+    },
+    [effectiveMetronomeEngine, handlePlayStop, isPlaying, midi, shadowClockEnabled]
+  );
+
+  const handlePianoMetronomeSetTempo = useCallback(
+    (nextBpm: number) => {
+      midi.setPianoMetronomeTempo?.(nextBpm);
+      if (effectiveMetronomeEngine === 'piano' && nextBpm >= 40 && nextBpm <= 208) {
+        changeBpm(nextBpm);
+      }
+    },
+    [changeBpm, effectiveMetronomeEngine, midi]
+  );
+
+  const pianoMetronomeBinding: PianoMetronomeBinding = {
+    available: canUsePianoMetronome,
+    engine: effectiveMetronomeEngine,
+    onChangeEngine: handleChangeMetronomeEngine,
+    shadowClockEnabled,
+    onToggleShadowClock: handleToggleShadowClock,
+    appTimeSignature: timeSignature,
+    state: pianoMetronomeState,
+    onSetOn: handlePianoMetronomeSetOn,
+    onSetTempo: handlePianoMetronomeSetTempo,
+    onSetVolume: (volume) => midi.setPianoMetronomeVolume?.(volume),
+    onSetTone: (toneIndex) => midi.setPianoMetronomeTone?.(toneIndex),
+    onSetBeat: (beatIndex) => midi.setPianoMetronomeBeat?.(beatIndex),
+    onSetPattern: (patternIndex) => midi.setPianoMetronomePattern?.(patternIndex),
+  };
 
   const handleChangeReplaySeconds = useCallback((seconds: number) => {
     setMidiReplaySeconds(seconds);
@@ -995,14 +1186,14 @@ function App() {
                   isGapActive={isGapActive}
                   isPlaying={isPlaying}
                   isMuted={isMuted}
-                  onPlayStop={handlePlayStop}
+                  onPlayStop={handleUnifiedPlayStop}
                   onCycleTimeSignature={handleCycleTimeSignature}
                   onCycleBeatAccent={handleCycleBeatAccent}
                   onCycleGapPattern={handleCycleGapPattern}
                   onTapTempo={handleTapTempo}
                   onToggleMute={toggleMute}
-                  onStepScale={stepScale}
-                  onChangeBpm={changeBpm}
+                  onStepScale={handleUnifiedStepScale}
+                  onChangeBpm={handleUnifiedChangeBpm}
                   minimized
                 />
               ) : studioPreset === 'focus' ? (
@@ -1013,16 +1204,21 @@ function App() {
                   beatAccents={beatAccents}
                   gapPattern={gapPattern}
                   isGapActive={isGapActive}
-                  isPlaying={isPlaying}
+                  isPlaying={
+                    effectiveMetronomeEngine === 'piano'
+                      ? pianoMetronomeState.on
+                      : isPlaying
+                  }
                   isMuted={isMuted}
-                  onPlayStop={handlePlayStop}
+                  onPlayStop={handleUnifiedPlayStop}
                   onCycleTimeSignature={handleCycleTimeSignature}
                   onCycleBeatAccent={handleCycleBeatAccent}
                   onCycleGapPattern={handleCycleGapPattern}
                   onTapTempo={handleTapTempo}
                   onToggleMute={toggleMute}
-                  onStepScale={stepScale}
-                  onChangeBpm={changeBpm}
+                  onStepScale={handleUnifiedStepScale}
+                  onChangeBpm={handleUnifiedChangeBpm}
+                  pianoMetronome={pianoMetronomeBinding}
                   minimal
                 />
               ) : (
@@ -1035,16 +1231,21 @@ function App() {
                     beatAccents={beatAccents}
                     gapPattern={gapPattern}
                     isGapActive={isGapActive}
-                    isPlaying={isPlaying}
+                    isPlaying={
+                      effectiveMetronomeEngine === 'piano'
+                        ? pianoMetronomeState.on
+                        : isPlaying
+                    }
                     isMuted={isMuted}
-                    onPlayStop={handlePlayStop}
+                    onPlayStop={handleUnifiedPlayStop}
                     onCycleTimeSignature={handleCycleTimeSignature}
                     onCycleBeatAccent={handleCycleBeatAccent}
                     onCycleGapPattern={handleCycleGapPattern}
                     onTapTempo={handleTapTempo}
                     onToggleMute={toggleMute}
-                    onStepScale={stepScale}
-                    onChangeBpm={changeBpm}
+                    onStepScale={handleUnifiedStepScale}
+                    onChangeBpm={handleUnifiedChangeBpm}
+                    pianoMetronome={pianoMetronomeBinding}
                     compact
                   />
                 </div>
@@ -1177,14 +1378,15 @@ function App() {
           activePresetLabel={activePresetLabel}
           presetsMinimized={presetsMinimized}
           onToggleMinimizePresets={toggleMinimizePresets}
-          onPlayStop={handlePlayStop}
+          onPlayStop={handleUnifiedPlayStop}
           onCycleTimeSignature={handleCycleTimeSignature}
           onCycleBeatAccent={handleCycleBeatAccent}
           onCycleGapPattern={handleCycleGapPattern}
           onTapTempo={handleTapTempo}
           onToggleMute={toggleMute}
-          onStepScale={stepScale}
-          onChangeBpm={changeBpm}
+          onStepScale={handleUnifiedStepScale}
+          onChangeBpm={handleUnifiedChangeBpm}
+          pianoMetronome={pianoMetronomeBinding}
           practice={practice}
           showStats={showStats}
           onToggleStats={() => setShowStats((open) => !open)}

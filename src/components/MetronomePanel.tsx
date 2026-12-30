@@ -5,6 +5,10 @@ import type { GapPattern } from '@/lib/beatPatterns';
 import CometDial from '@/components/CometDial';
 import CountUp from '@/components/CountUp';
 import Magnet from '@/components/Magnet';
+import {
+  PianoMetronomeControls,
+  type PianoMetronomeBinding,
+} from '@/components/PianoMetronomeControls';
 import type { BeatAccent } from '@/lib/metronomeAudio';
 import {
   MAX_BPM,
@@ -34,6 +38,8 @@ export interface MetronomePanelProps {
   onChangeBpm: (bpm: number) => void;
   compact?: boolean;
   minimal?: boolean;
+  minimized?: boolean;
+  pianoMetronome?: PianoMetronomeBinding;
   className?: string;
 }
 
@@ -56,11 +62,80 @@ export function MetronomePanel({
   onChangeBpm,
   compact = false,
   minimal = false,
+  minimized = false,
+  pianoMetronome,
   className,
 }: MetronomePanelProps) {
   const canDecrement = bpm > MIN_BPM;
   const canIncrement = bpm < MAX_BPM;
   const scaleIndex = MÄLZEL_SCALE.indexOf(bpm);
+  const beatLabel = activeBeat >= 0 ? activeBeat + 1 : '–';
+
+  if (minimized) {
+    return (
+      <div
+        data-testid="metronome-rail"
+        className={cn(
+          'flex h-full min-h-0 flex-col items-center justify-between gap-4 px-1.5 pb-3 pt-1',
+          className
+        )}
+      >
+        <div className="flex flex-col items-center gap-2">
+          <Button
+            onClick={() => onStepScale(1)}
+            disabled={isPlaying || !canIncrement}
+            aria-label="Subir tempo"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-stone-300 transition-colors hover:text-amber-200 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+          >
+            <Plus className="h-3.5 w-3.5" />
+          </Button>
+          <div className="text-center">
+            <span
+              data-testid="bpm-value"
+              className="block text-2xl font-bold leading-none tabular-nums tracking-tighter text-amber-400"
+            >
+              {bpm}
+            </span>
+            <span className="text-[10px] font-medium text-stone-500">BPM</span>
+          </div>
+          <Button
+            onClick={() => onStepScale(-1)}
+            disabled={isPlaying || !canDecrement}
+            aria-label="Bajar tempo"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-stone-300 transition-colors hover:text-amber-200 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+          >
+            <Minus className="h-3.5 w-3.5" />
+          </Button>
+
+          <div className="mb-6 mt-1 flex flex-col items-center">
+            <span
+              data-testid="metronome-rail-beat"
+              className="text-lg font-semibold leading-none tabular-nums text-stone-200"
+            >
+              {beatLabel}
+            </span>
+          </div>
+        </div>
+
+        <Button
+          onClick={onPlayStop}
+          aria-label={isPlaying ? 'Detener metrónomo' : 'Iniciar metrónomo'}
+          className={cn(
+            'flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300',
+            isPlaying
+              ? 'border border-red-500/30 bg-red-500/10 text-red-400 hover:bg-red-500/20'
+              : 'bg-amber-400 text-stone-950 shadow-lg shadow-amber-400/20 hover:bg-amber-300'
+          )}
+        >
+          {isPlaying ? (
+            <Square className="h-4 w-4 fill-current" />
+          ) : (
+            <Play className="h-4 w-4 fill-current" />
+          )}
+        </Button>
+      </div>
+    );
+  }
 
   if (minimal) {
     return (
@@ -145,6 +220,9 @@ export function MetronomePanel({
                 )}
               </Button>
             </div>
+            {pianoMetronome?.available && (
+              <PianoMetronomeControls binding={pianoMetronome} />
+            )}
           </div>
         </div>
 
@@ -241,6 +319,9 @@ export function MetronomePanel({
             )}
           </Button>
         </div>
+        {pianoMetronome?.available && (
+          <PianoMetronomeControls binding={pianoMetronome} className="mt-2.5" />
+        )}
       </div>
 
       <div className={cn('flex items-center justify-center', compact ? 'gap-3 mb-4' : 'gap-4 mb-8')}>

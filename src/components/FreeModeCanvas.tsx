@@ -20,6 +20,7 @@ import { DraggableToolbarItem } from '@/components/DraggableToolbarItem';
 import type { ToolbarButtonId } from '@/lib/toolbar';
 import Magnet from '@/components/Magnet';
 import { MetronomePanel } from '@/components/MetronomePanel';
+import type { PianoMetronomeBinding } from '@/components/PianoMetronomeControls';
 import { PomodoroPanel } from '@/components/PomodoroPanel';
 import { RepertoireCard } from '@/components/RepertoireCard';
 import { ShortcutsPopover } from '@/components/ShortcutsPopover';
@@ -78,6 +79,7 @@ interface FreeModeCanvasProps {
   onToggleMute: () => void;
   onStepScale: (direction: 1 | -1) => void;
   onChangeBpm: (bpm: number) => void;
+  pianoMetronome?: PianoMetronomeBinding;
   // Pomodoro / Stats
   practice: ReturnType<typeof usePracticeTimer>;
   showStats: boolean;
@@ -176,6 +178,7 @@ export function FreeModeCanvas({
   onToggleMute,
   onStepScale,
   onChangeBpm,
+  pianoMetronome,
   practice,
   showStats,
   onToggleStats,
@@ -348,6 +351,7 @@ export function FreeModeCanvas({
               onToggleMute={onToggleMute}
               onStepScale={onStepScale}
               onChangeBpm={onChangeBpm}
+              pianoMetronome={pianoMetronome}
             />
           </CardSurface>
           <TempoPresets
