@@ -241,6 +241,8 @@ export function useMidiInput(
   const handshakeTimersRef = useRef<number[]>([]);
   const handshakedOutputIdRef = useRef<string | null>(null);
   const masterVolSentAtRef = useRef(0);
+  const secondaryToneChangeUntilRef = useRef(0);
+  const activeToneIdRef = useRef<string | null>(activeToneId);
 
   const clearToneTimers = useCallback(() => {
     for (const timerId of toneTimersRef.current) {
@@ -262,6 +264,7 @@ export function useMidiInput(
     selectedOutputIdRef.current = selectedOutputId;
     outputsRef.current = outputs;
     statusRef.current = status;
+    activeToneIdRef.current = activeToneId;
   });
 
   const sendFramesSpaced = useCallback(
@@ -391,6 +394,7 @@ export function useMidiInput(
           const event = decodeRolandDt1Event(dt1.address, dt1.data);
           if (!event) return;
           if (event.type === 'toneSingle') {
+            if (Date.now() < secondaryToneChangeUntilRef.current) return;
             const matchedTone = findRolandToneByDt1(
               event.categoryIndex,
               event.toneIndex
@@ -486,6 +490,17 @@ export function useMidiInput(
         if (parsed.bank === 'msb') incomingBankRef.current.msb = parsed.value;
         if (parsed.bank === 'lsb') incomingBankRef.current.lsb = parsed.value;
       } else if (parsed.type === 'programchange') {
+        if (Date.now() < secondaryToneChangeUntilRef.current) {
+          return;
+        }
+        if (adapter.supportsSysEx()) {
+          const currentTone = ROLAND_FP30X_TONES.find(
+            (t) => t.id === activeToneIdRef.current
+          );
+          if (currentTone && !toneUsesBankProgram(currentTone)) {
+            return;
+          }
+        }
         const matched = findMatchingRolandTone(
           incomingBankRef.current.lsb,
           parsed.program,
@@ -925,6 +940,7 @@ export function useMidiInput(
       const tone = ROLAND_FP30X_TONES.find((t) => t.id === toneId);
       if (!tone || toneUsesBankProgram(tone)) return false;
       const enc = getRolandToneDt1Encoding(tone);
+      secondaryToneChangeUntilRef.current = Date.now() + 800;
       setKeyboardModeState((prev) => ({ ...prev, splitLeftToneDt1: enc }));
       if (!ensureHandshakeForOutput()) return false;
       return adapterRef.current.sendFrames([
@@ -939,6 +955,7 @@ export function useMidiInput(
       const tone = ROLAND_FP30X_TONES.find((t) => t.id === toneId);
       if (!tone || toneUsesBankProgram(tone)) return false;
       const enc = getRolandToneDt1Encoding(tone);
+      secondaryToneChangeUntilRef.current = Date.now() + 800;
       setKeyboardModeState((prev) => ({ ...prev, dualLayerToneDt1: enc }));
       if (!ensureHandshakeForOutput()) return false;
       return adapterRef.current.sendFrames([

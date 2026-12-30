@@ -21,6 +21,7 @@ interface PianoKeyboardProps {
   span?: PianoKeySpan;
   onChangeWindowStart?: (nextStart: number) => void;
   heightPx?: number;
+  splitPointMidi?: number | null;
 }
 
 const TOTAL_PIANO_KEYS = PIANO_MAX_MIDI - PIANO_MIN_MIDI + 1;
@@ -33,6 +34,7 @@ export function PianoKeyboard({
   span = 37,
   onChangeWindowStart,
   heightPx,
+  splitPointMidi = null,
 }: PianoKeyboardProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [measuredWidth, setMeasuredWidth] = useState<number>(0);
@@ -131,13 +133,23 @@ export function PianoKeyboard({
                     const black = isBlackKey(midi);
                     const isPressed = midi in pressedNotes;
                     const isSustained = !isPressed && sustainedSet.has(midi);
+                    const isSplitLeft =
+                      splitPointMidi !== null && midi <= splitPointMidi;
                     const fill = isPressed
-                      ? '#fbbf24'
+                      ? isSplitLeft
+                        ? '#38bdf8'
+                        : '#fbbf24'
                       : isSustained
-                        ? '#b45309'
-                        : black
-                          ? '#1c1917'
-                          : '#44403c';
+                        ? isSplitLeft
+                          ? '#0284c7'
+                          : '#b45309'
+                        : isSplitLeft
+                          ? black
+                            ? '#0f2942'
+                            : '#38bdf855'
+                          : black
+                            ? '#1c1917'
+                            : '#44403c';
                     return (
                       <rect
                         key={midi}
@@ -185,11 +197,19 @@ export function PianoKeyboard({
           {whiteKeys.map(({ midi, x }) => {
             const isPressed = midi in pressedNotes;
             const isSustained = !isPressed && sustainedSet.has(midi);
+            const isSplitLeft =
+              splitPointMidi !== null && midi <= splitPointMidi;
             const fill = isPressed
-              ? '#f59e0b'
+              ? isSplitLeft
+                ? '#38bdf8'
+                : '#f59e0b'
               : isSustained
-                ? '#b45309'
-                : '#f5f5f4';
+                ? isSplitLeft
+                  ? '#0284c7'
+                  : '#b45309'
+                : isSplitLeft
+                  ? '#dbeafe'
+                  : '#f5f5f4';
             const showLabel =
               span === 88
                 ? heightPx && measuredWidth >= 1000
@@ -202,14 +222,21 @@ export function PianoKeyboard({
                 <rect
                   data-midi-note={midi}
                   data-state={isPressed ? 'pressed' : isSustained ? 'sustained' : 'idle'}
+                  data-zone={
+                    splitPointMidi !== null
+                      ? isSplitLeft
+                        ? 'split-left'
+                        : 'split-right'
+                      : undefined
+                  }
                   x={x + 0.5}
                   y={0.5}
                   width={Math.max(1, whiteKeyWidth - 1)}
                   height={whiteKeyHeight - 1}
                   rx={3}
                   fill={fill}
-                  stroke="#292524"
-                  strokeWidth={1}
+                  stroke={isSplitLeft ? '#38bdf8' : '#292524'}
+                  strokeWidth={isSplitLeft ? 0.9 : 1}
                 >
                   <title>{midiNumberToNoteName(midi)}</title>
                 </rect>
@@ -220,7 +247,13 @@ export function PianoKeyboard({
                     textAnchor="middle"
                     fontSize={fontSize}
                     fontWeight={600}
-                    fill={isPressed || isSustained ? '#1c1917' : '#78716c'}
+                    fill={
+                      isPressed || isSustained
+                        ? '#1c1917'
+                        : isSplitLeft
+                          ? '#0369a1'
+                          : '#78716c'
+                    }
                     className="pointer-events-none select-none"
                   >
                     {midiNumberToNoteName(midi)}
@@ -233,23 +266,38 @@ export function PianoKeyboard({
           {blackKeys.map(({ midi, x }) => {
             const isPressed = midi in pressedNotes;
             const isSustained = !isPressed && sustainedSet.has(midi);
+            const isSplitLeft =
+              splitPointMidi !== null && midi <= splitPointMidi;
             const fill = isPressed
-              ? '#fbbf24'
+              ? isSplitLeft
+                ? '#7dd3fc'
+                : '#fbbf24'
               : isSustained
-                ? '#d97706'
-                : '#1c1917';
+                ? isSplitLeft
+                  ? '#0369a1'
+                  : '#d97706'
+                : isSplitLeft
+                  ? '#0f2942'
+                  : '#1c1917';
             return (
               <rect
                 key={midi}
                 data-midi-note={midi}
                 data-state={isPressed ? 'pressed' : isSustained ? 'sustained' : 'idle'}
+                data-zone={
+                  splitPointMidi !== null
+                    ? isSplitLeft
+                      ? 'split-left'
+                      : 'split-right'
+                    : undefined
+                }
                 x={x}
                 y={0.5}
                 width={blackKeyWidth}
                 height={blackKeyHeight}
                 rx={2.5}
                 fill={fill}
-                stroke="#0c0a09"
+                stroke={isSplitLeft ? '#075985' : '#0c0a09'}
                 strokeWidth={1}
               >
                 <title>{midiNumberToNoteName(midi)}</title>

@@ -317,6 +317,57 @@ describe('useMidiInput', () => {
     expect(sendSpy).toHaveBeenCalledTimes(20);
   });
 
+  test('does not let echoed Program Change or toneSingle overwrite Piano 1 when changing Dual Layer 2', async () => {
+    vi.useFakeTimers();
+    const portIn = new MockMidiInput('in-fp', 'Roland FP-30X', 'Roland');
+    const sendSpy = vi.fn();
+    const portOut = {
+      id: 'out-fp',
+      name: 'Roland FP-30X',
+      manufacturer: 'Roland',
+      state: 'connected' as MIDIPortDeviceState,
+      send: sendSpy,
+    };
+
+    const mockAccess = {
+      inputs: new Map<string, MockMidiInput>([['in-fp', portIn]]),
+      outputs: new Map([['out-fp', portOut]]),
+      sysexEnabled: true,
+      onstatechange: null as (() => void) | null,
+    };
+
+    Object.defineProperty(navigator, 'requestMIDIAccess', {
+      configurable: true,
+      writable: true,
+      value: vi.fn().mockResolvedValue(mockAccess),
+    });
+
+    const { result } = renderHook(() => useMidiInput());
+    await act(async () => {
+      await result.current.connect();
+    });
+
+    act(() => {
+      result.current.sendTone(0, 68, 1, 4);
+    });
+    expect(result.current.activeToneId).toBe('fp30x-concert-piano');
+
+    act(() => {
+      expect(result.current.setDualLayerTone?.('fp30x-rich-strings')).toBe(true);
+      // Echoed Bank/PC and toneSingle right after Dual Layer 2 change
+      portIn.emit([0xb0, 0, 0], 100);
+      portIn.emit([0xb0, 32, 71], 105);
+      portIn.emit([0xc0, 49], 110);
+      portIn.emit(buildToneForSingleSet(3, 1), 115);
+    });
+
+    expect(result.current.activeToneId).toBe('fp30x-concert-piano');
+    expect(result.current.keyboardModeState?.dualLayerToneDt1).toEqual({
+      categoryIndex: 3,
+      toneIndex: 1,
+    });
+  });
+
   test('matches companion MIDI output ports across Windows index and Bluetooth suffixes', () => {
     expect(
       findCompanionMidiPort('Roland Digital Piano 0', [

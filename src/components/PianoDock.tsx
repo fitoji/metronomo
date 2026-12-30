@@ -469,6 +469,11 @@ export function PianoDock({
             span={viewport.keySpan}
             onChangeWindowStart={viewport.setManualWindowStart}
             heightPx={PIANO_DOCK_HEIGHTS[dockSize]}
+            splitPointMidi={
+              midi.keyboardModeState?.mode === 1
+                ? midi.keyboardModeState.splitPoint
+                : null
+            }
           />
         </div>
       </DrawerContent>

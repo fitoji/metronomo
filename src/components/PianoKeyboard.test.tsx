@@ -79,6 +79,29 @@ describe('PianoKeyboard', () => {
     );
     expect(visibleLabels).toEqual(['C4']);
   });
+
+  test('highlights Piano 2 (left of splitPointMidi) in sky blue during Split mode', () => {
+    const { container } = render(
+      <PianoKeyboard
+        pressedNotes={{ 50: 100, 60: 100 }}
+        sustainedNotes={[]}
+        startNote={48}
+        endNote={64}
+        span={37}
+        splitPointMidi={54}
+      />
+    );
+
+    const leftKey = container.querySelector('[data-midi-note="50"]');
+    const splitEdgeKey = container.querySelector('[data-midi-note="54"]');
+    const rightKey = container.querySelector('[data-midi-note="60"]');
+
+    expect(leftKey?.getAttribute('data-zone')).toBe('split-left');
+    expect(leftKey?.getAttribute('fill')).toBe('#38bdf8');
+    expect(splitEdgeKey?.getAttribute('data-zone')).toBe('split-left');
+    expect(rightKey?.getAttribute('data-zone')).toBe('split-right');
+    expect(rightKey?.getAttribute('fill')).toBe('#f59e0b');
+  });
 });
 
 describe('MidiPracticeCard viewport controls', () => {

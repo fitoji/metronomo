@@ -459,6 +459,11 @@ export function MidiPracticeCard({
                   endNote={endNote}
                   span={keySpan}
                   onChangeWindowStart={handleManualWindowStart}
+                  splitPointMidi={
+                    midi.keyboardModeState?.mode === 1
+                      ? midi.keyboardModeState.splitPoint
+                      : null
+                  }
                 />
               )}
             </div>

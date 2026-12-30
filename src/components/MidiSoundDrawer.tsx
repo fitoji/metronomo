@@ -378,12 +378,20 @@ export function MidiSoundDrawer({
           </div>
 
           <div className="space-y-2">
-            <StudioSelect
-              ariaLabel="Categoría de sonido"
-              value={categoryFilter}
-              onValueChange={handleChangeCategoryFilter}
-              options={CATEGORY_FILTER_OPTIONS}
-            />
+            {isTwoColumnMode ? (
+              <p className="rounded-xl border border-stone-800/80 bg-stone-900/50 px-3 py-2 text-[11px] text-stone-400">
+                {keyboardModeState.mode === 1
+                  ? 'Modo Split activo: edita cada mano por separado en las dos columnas de abajo.'
+                  : 'Modo Dual activo: edita cada capa por separado en las dos columnas de abajo.'}
+              </p>
+            ) : (
+              <>
+                <StudioSelect
+                  ariaLabel="Categoría de sonido"
+                  value={categoryFilter}
+                  onValueChange={handleChangeCategoryFilter}
+                  options={CATEGORY_FILTER_OPTIONS}
+                />
 
             <div className="flex items-center gap-1.5">
               <div className="min-w-0 flex-1">
@@ -617,6 +625,8 @@ export function MidiSoundDrawer({
                 })}
               </div>
             )}
+              </>
+            )}
           </div>
 
           <div className="space-y-3 border-t border-stone-800/70 pt-3">
@@ -660,7 +670,7 @@ export function MidiSoundDrawer({
                   <div className="space-y-2 rounded-xl border border-sky-400/20 bg-sky-950/20 p-2.5">
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-semibold text-sky-200">
-                        Piano 1 · Izquierda
+                        Mano izquierda
                       </span>
                       <span className="rounded bg-sky-400/15 px-1.5 py-0.5 text-[9px] font-medium text-sky-200">
                         Bajo
@@ -701,7 +711,7 @@ export function MidiSoundDrawer({
                   <div className="space-y-2 rounded-xl border border-amber-400/20 bg-amber-950/15 p-2.5">
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-semibold text-amber-200">
-                        Piano 2 · Derecha
+                        Mano derecha
                       </span>
                       <span className="rounded bg-amber-400/15 px-1.5 py-0.5 text-[9px] font-medium text-amber-200">
                         Principal
