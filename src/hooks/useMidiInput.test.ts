@@ -314,7 +314,7 @@ describe('useMidiInput', () => {
       expect(result.current.syncPianoSettings?.()).toBe(true);
       vi.advanceTimersByTime(600);
     });
-    expect(sendSpy).toHaveBeenCalledTimes(20);
+    expect(sendSpy).toHaveBeenCalledTimes(24);
   });
 
   test('does not let echoed Program Change or toneSingle overwrite Piano 1 when changing Dual Layer 2', async () => {

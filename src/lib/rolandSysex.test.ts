@@ -90,7 +90,7 @@ describe('rolandSysex', () => {
     expect(masterTuningRawFromHz(442.0)).toBe(276);
     expect(masterTuningHzFromRaw(276)).toBe(442.0);
 
-    expect(buildPianoSettingsReadRequests()).toHaveLength(20);
+    expect(buildPianoSettingsReadRequests()).toHaveLength(24);
 
     const mvParsed = parseRolandDt1(buildMasterVolumeSet(85));
     expect(decodeRolandDt1Event(mvParsed!.address, mvParsed!.data)).toEqual({

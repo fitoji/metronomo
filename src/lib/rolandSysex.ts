@@ -373,9 +373,17 @@ export function buildSplitLeftOctaveShiftSet(octave: number): number[] {
   return buildRolandDt1([0x01, 0x00, 0x02, 0x02], [64 + clamped]);
 }
 
+export function buildSplitLeftOctaveShiftRead(): number[] {
+  return buildRolandRq1([0x01, 0x00, 0x02, 0x02], [0x00, 0x00, 0x00, 0x01]);
+}
+
 export function buildSplitRightOctaveShiftSet(octave: number): number[] {
   const clamped = Math.max(-3, Math.min(3, Math.round(octave)));
   return buildRolandDt1([0x01, 0x00, 0x02, 0x16], [64 + clamped]);
+}
+
+export function buildSplitRightOctaveShiftRead(): number[] {
+  return buildRolandRq1([0x01, 0x00, 0x02, 0x16], [0x00, 0x00, 0x00, 0x01]);
 }
 
 export function buildDualTone1OctaveShiftSet(octave: number): number[] {
@@ -383,9 +391,17 @@ export function buildDualTone1OctaveShiftSet(octave: number): number[] {
   return buildRolandDt1([0x01, 0x00, 0x02, 0x17], [64 + clamped]);
 }
 
+export function buildDualTone1OctaveShiftRead(): number[] {
+  return buildRolandRq1([0x01, 0x00, 0x02, 0x17], [0x00, 0x00, 0x00, 0x01]);
+}
+
 export function buildDualTone2OctaveShiftSet(octave: number): number[] {
   const clamped = Math.max(-3, Math.min(3, Math.round(octave)));
   return buildRolandDt1([0x01, 0x00, 0x02, 0x04], [64 + clamped]);
+}
+
+export function buildDualTone2OctaveShiftRead(): number[] {
+  return buildRolandRq1([0x01, 0x00, 0x02, 0x04], [0x00, 0x00, 0x00, 0x01]);
 }
 
 export function buildTwinPianoModeSet(mode: number): number[] {
@@ -496,7 +512,11 @@ export function buildPianoSettingsReadRequests(): number[][] {
     buildKeyboardModeRead(),
     buildSplitPointRead(),
     buildSplitBalanceRead(),
+    buildSplitLeftOctaveShiftRead(),
+    buildSplitRightOctaveShiftRead(),
     buildDualBalanceRead(),
+    buildDualTone1OctaveShiftRead(),
+    buildDualTone2OctaveShiftRead(),
     buildTwinPianoModeRead(),
     buildToneForSingleRead(),
     buildToneForSplitRead(),
