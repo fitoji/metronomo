@@ -6,6 +6,7 @@ import {
   ROLAND_FP30X_TONES,
   writeStoredSoundPresets,
   type RolandSoundPreset,
+  type RolandSoundPresetLayer,
 } from '@/lib/rolandFp30x';
 
 const MIDI_OUTPUT_CHANNEL_STORAGE_KEY = 'metronomo:midi-output-channel:v1';
@@ -20,6 +21,17 @@ interface MidiSendApi {
     dataLsb: number | undefined,
     channel: number
   ) => void;
+  setKeyboardMode?: (mode: 0 | 1 | 2 | 3) => boolean;
+  setSplitLeftTone?: (toneId: string) => boolean;
+  setSplitPoint?: (noteMidi: number) => boolean;
+  setSplitBalance?: (panelValue: number) => boolean;
+  setSplitLeftOctaveShift?: (octave: number) => boolean;
+  setSplitRightOctaveShift?: (octave: number) => boolean;
+  setDualLayerTone?: (toneId: string) => boolean;
+  setDualBalance?: (panelValue: number) => boolean;
+  setDualTone1OctaveShift?: (octave: number) => boolean;
+  setDualTone2OctaveShift?: (octave: number) => boolean;
+  setTwinPianoMode?: (mode: 0 | 1) => boolean;
 }
 
 export function useMidiSoundPresets(midi: MidiSendApi) {
@@ -55,7 +67,8 @@ export function useMidiSoundPresets(midi: MidiSendApi) {
       toneId: string,
       ccValues: Record<number, number>,
       tuningHz: number,
-      transposeSemitones: number
+      transposeSemitones: number,
+      layer?: RolandSoundPresetLayer
     ) => {
       const next: RolandSoundPreset = {
         id: `midi-preset-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -64,6 +77,7 @@ export function useMidiSoundPresets(midi: MidiSendApi) {
         ccValues,
         tuningHz,
         transposeSemitones,
+        ...(layer ? { layer } : {}),
       };
       setSoundPresets((prev) => {
         const updated = [next, ...prev];
@@ -95,6 +109,32 @@ export function useMidiSoundPresets(midi: MidiSendApi) {
         undefined,
         midiOutputChannel
       );
+      if (preset.layer) {
+        const l = preset.layer;
+        midi.setKeyboardMode?.(l.keyboardMode);
+        if (l.keyboardMode === 1) {
+          if (l.splitLeftToneId) midi.setSplitLeftTone?.(l.splitLeftToneId);
+          if (l.splitPoint !== undefined) midi.setSplitPoint?.(l.splitPoint);
+          if (l.splitBalance !== undefined) midi.setSplitBalance?.(l.splitBalance);
+          if (l.splitLeftOctaveShift !== undefined) {
+            midi.setSplitLeftOctaveShift?.(l.splitLeftOctaveShift);
+          }
+          if (l.splitRightOctaveShift !== undefined) {
+            midi.setSplitRightOctaveShift?.(l.splitRightOctaveShift);
+          }
+        } else if (l.keyboardMode === 2) {
+          if (l.dualLayerToneId) midi.setDualLayerTone?.(l.dualLayerToneId);
+          if (l.dualBalance !== undefined) midi.setDualBalance?.(l.dualBalance);
+          if (l.dualTone1OctaveShift !== undefined) {
+            midi.setDualTone1OctaveShift?.(l.dualTone1OctaveShift);
+          }
+          if (l.dualTone2OctaveShift !== undefined) {
+            midi.setDualTone2OctaveShift?.(l.dualTone2OctaveShift);
+          }
+        } else if (l.keyboardMode === 3 && l.twinMode !== undefined) {
+          midi.setTwinPianoMode?.(l.twinMode);
+        }
+      }
       setActiveSoundPresetId(preset.id);
     },
     [midi, midiOutputChannel]

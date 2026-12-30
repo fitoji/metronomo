@@ -407,12 +407,28 @@ function App() {
     useState<MetronomeEngine>('app');
   const [shadowClockEnabled, setShadowClockEnabled] = useState(true);
   const savedMuteBeforePianoRef = useRef<boolean | null>(null);
+  const lastAppMetroToggleAtRef = useRef(0);
 
   const effectiveMetronomeEngine: MetronomeEngine = canUsePianoMetronome
     ? metronomeEngine
     : 'app';
   const pianoMetronomeState =
     midi.pianoMetronomeState ?? DEFAULT_ROLAND_METRONOME_STATE;
+
+  // Keep Shadow Clock aligned when user toggles the physical FP-30X metronome button.
+  useEffect(() => {
+    if (effectiveMetronomeEngine !== 'piano' || !shadowClockEnabled) return;
+    if (Date.now() - lastAppMetroToggleAtRef.current < 400) return;
+    if (pianoMetronomeState.on !== isPlaying) {
+      handlePlayStop();
+    }
+  }, [
+    effectiveMetronomeEngine,
+    handlePlayStop,
+    isPlaying,
+    pianoMetronomeState.on,
+    shadowClockEnabled,
+  ]);
 
   const restoreLocalMute = useCallback(() => {
     if (savedMuteBeforePianoRef.current !== null) {
@@ -479,6 +495,7 @@ function App() {
 
   const handleUnifiedPlayStop = useCallback(() => {
     if (effectiveMetronomeEngine === 'piano') {
+      lastAppMetroToggleAtRef.current = Date.now();
       const nextOn = !pianoMetronomeState.on;
       midi.setPianoMetronomeOn?.(nextOn);
       if (shadowClockEnabled) {
@@ -547,6 +564,7 @@ function App() {
 
   const handlePianoMetronomeSetOn = useCallback(
     (nextOn: boolean) => {
+      lastAppMetroToggleAtRef.current = Date.now();
       midi.setPianoMetronomeOn?.(nextOn);
       if (effectiveMetronomeEngine === 'piano' && shadowClockEnabled) {
         if (nextOn !== isPlaying) {

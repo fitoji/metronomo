@@ -286,6 +286,20 @@ export function findMatchingRolandTone(
   );
 }
 
+export interface RolandSoundPresetLayer {
+  keyboardMode: 0 | 1 | 2 | 3;
+  splitLeftToneId?: string;
+  splitPoint?: number;
+  splitBalance?: number;
+  splitLeftOctaveShift?: number;
+  splitRightOctaveShift?: number;
+  dualLayerToneId?: string;
+  dualBalance?: number;
+  dualTone1OctaveShift?: number;
+  dualTone2OctaveShift?: number;
+  twinMode?: 0 | 1;
+}
+
 export interface RolandSoundPreset {
   id: string;
   name: string;
@@ -293,6 +307,7 @@ export interface RolandSoundPreset {
   ccValues: Record<number, number>;
   tuningHz: number;
   transposeSemitones: number;
+  layer?: RolandSoundPresetLayer;
 }
 
 export const FAVORITE_TONES_STORAGE_KEY = 'metronomo:midi-favorite-tones:v1';

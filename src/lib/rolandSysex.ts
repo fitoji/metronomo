@@ -501,6 +501,21 @@ export function buildMetronomePatternRead(): number[] {
   return buildRolandRq1([0x01, 0x00, 0x02, 0x20], [0x00, 0x00, 0x00, 0x01]);
 }
 
+export function buildModeTonesReadRequests(): number[][] {
+  return [
+    buildToneForSingleRead(),
+    buildToneForSplitRead(),
+    buildToneForDualRead(),
+    buildSplitPointRead(),
+    buildSplitBalanceRead(),
+    buildSplitLeftOctaveShiftRead(),
+    buildSplitRightOctaveShiftRead(),
+    buildDualBalanceRead(),
+    buildDualTone1OctaveShiftRead(),
+    buildDualTone2OctaveShiftRead(),
+  ];
+}
+
 export function buildPianoSettingsReadRequests(): number[][] {
   return [
     buildMasterVolumeRead(),

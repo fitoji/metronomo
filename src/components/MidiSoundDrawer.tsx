@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Button } from '@ui-sdk/react/button';
 import {
   Combobox,
@@ -46,6 +46,7 @@ import { StudioSelect } from '@/components/StudioSelect';
 import { StudioTooltip } from '@/components/StudioTooltip';
 import {
   CC_SLIDER_CONFIG,
+  createDefaultCcValues,
   type UseMidiSoundStateResult,
 } from '@/hooks/useMidiSoundState';
 import type { UseMidiInputResult } from '@/hooks/useMidiInput';
@@ -58,6 +59,7 @@ import {
   ROLAND_TONE_CATEGORY_LABELS,
   toneUsesBankProgram,
   type RolandSoundPreset,
+  type RolandSoundPresetLayer,
   type RolandToneCategory,
   type RolandTonePreset,
 } from '@/lib/rolandFp30x';
@@ -72,12 +74,21 @@ import {
   MASTER_TUNING_MIN_HZ,
   MASTER_TUNING_REF_HZ,
   MASTER_VOLUME_DT1_MAX,
+  MIDI_DUAL_LAYER_VOLUME_CH,
+  MIDI_DUAL_MAIN_VOLUME_CH,
   TWIN_PIANO_MODE_OPTIONS,
 } from '@/lib/rolandSysex';
 import { midiNumberToNoteName } from '@/lib/midi';
 import { cn } from '@/lib/utils';
 
 type CategoryFilter = 'all' | RolandToneCategory;
+
+const LAYER_CC_CONTROLS = [
+  { cc: 7, label: 'Volumen', defaultValue: 100, relative: false },
+  { cc: 91, label: 'Reverb', defaultValue: 40, relative: false },
+  { cc: 93, label: 'Chorus', defaultValue: 0, relative: false },
+  { cc: 74, label: 'Brillo', defaultValue: 64, relative: true },
+] as const;
 
 const CATEGORY_FILTER_OPTIONS = [
   {
@@ -104,7 +115,8 @@ export interface MidiSoundDrawerProps {
     toneId: string,
     ccValues: Record<number, number>,
     tuningHz: number,
-    transposeSemitones: number
+    transposeSemitones: number,
+    layer?: RolandSoundPresetLayer
   ) => void;
   onApplySoundPreset: (preset: RolandSoundPreset) => void;
   onDeleteSoundPreset: (id: string) => void;
@@ -129,6 +141,70 @@ export function MidiSoundDrawer({
 }: MidiSoundDrawerProps) {
   const [presetDraftName, setPresetDraftName] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
+  const [layerCcMap, setLayerCcMap] = useState<Record<number, Record<number, number>>>(() => ({
+    [MIDI_DUAL_LAYER_VOLUME_CH]: createDefaultCcValues(),
+    [MIDI_DUAL_MAIN_VOLUME_CH]: createDefaultCcValues(),
+  }));
+  const layerCcTimersRef = useRef<Record<string, number>>({});
+  const layerCcPendingRef = useRef<Record<string, number>>({});
+
+  const setLayerCcValue = (channel: number, cc: number, nextVal: number) => {
+    const clamped = Math.max(0, Math.min(127, Math.round(nextVal)));
+    setLayerCcMap((prev) => ({
+      ...prev,
+      [channel]: { ...(prev[channel] ?? createDefaultCcValues()), [cc]: clamped },
+    }));
+    const key = `${channel}:${cc}`;
+    layerCcPendingRef.current[key] = clamped;
+    if (layerCcTimersRef.current[key] !== undefined) return;
+    layerCcTimersRef.current[key] = window.setTimeout(() => {
+      delete layerCcTimersRef.current[key];
+      midi.sendControlChange(cc, layerCcPendingRef.current[key], channel);
+    }, 45);
+  };
+
+  const renderLayerCcSliders = (channel: number, prefix: string) => (
+    <div className="space-y-1.5 border-t border-stone-800/60 pt-2">
+      <p className="text-[9px] font-medium uppercase tracking-wide text-stone-500">
+        Efectos (Canal {channel})
+      </p>
+      {LAYER_CC_CONTROLS.map((item) => {
+        const value = layerCcMap[channel]?.[item.cc] ?? item.defaultValue;
+        const displayValue = item.relative
+          ? `${value - 64 > 0 ? `+${value - 64}` : value - 64}`
+          : `${Math.round((value / 127) * 100)}%`;
+        return (
+          <div key={`${prefix}-${item.cc}`} className="space-y-0.5">
+            <div className="flex items-center justify-between text-[10px] text-stone-400">
+              <span>{item.label}</span>
+              <span className="tabular-nums text-stone-300">{displayValue}</span>
+            </div>
+            <Slider
+              min={0}
+              max={127}
+              step={1}
+              disabled={!canUseSysexSettings}
+              value={value}
+              onValueChange={(next) => {
+                const val = Array.isArray(next) ? next[0] : next;
+                setLayerCcValue(channel, item.cc, val);
+              }}
+            >
+              <SliderControl className="relative flex h-4 w-full touch-none items-center select-none">
+                <SliderTrack className="relative h-1 w-full rounded-full bg-stone-800">
+                  <SliderIndicator className="h-full rounded-full bg-amber-400/90" />
+                  <SliderThumb
+                    aria-label={`${item.label} ${prefix}`}
+                    className="block h-3 w-3 -translate-x-1/2 rounded-full border border-amber-300 bg-stone-950 shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+                  />
+                </SliderTrack>
+              </SliderControl>
+            </Slider>
+          </div>
+        );
+      })}
+    </div>
+  );
   const [prevPropToneId, setPrevPropToneId] = useState<string | null>(
     midi.activeToneId
   );
@@ -228,12 +304,38 @@ export function MidiSoundDrawer({
     const toneName =
       ROLAND_FP30X_TONES.find((t) => t.id === toneId)?.name ?? 'Ajuste';
     const finalName = presetDraftName.trim() || toneName;
+    const layer: RolandSoundPresetLayer | undefined = canUseSysexSettings
+      ? {
+          keyboardMode: keyboardModeState.mode,
+          ...(keyboardModeState.mode === 1
+            ? {
+                splitLeftToneId: splitLeftToneId || undefined,
+                splitPoint: keyboardModeState.splitPoint,
+                splitBalance: keyboardModeState.splitBalance,
+                splitLeftOctaveShift: keyboardModeState.splitLeftOctaveShift,
+                splitRightOctaveShift: keyboardModeState.splitRightOctaveShift,
+              }
+            : {}),
+          ...(keyboardModeState.mode === 2
+            ? {
+                dualLayerToneId: dualLayerToneId || undefined,
+                dualBalance: keyboardModeState.dualBalance,
+                dualTone1OctaveShift: keyboardModeState.dualTone1OctaveShift,
+                dualTone2OctaveShift: keyboardModeState.dualTone2OctaveShift,
+              }
+            : {}),
+          ...(keyboardModeState.mode === 3
+            ? { twinMode: keyboardModeState.twinMode }
+            : {}),
+        }
+      : undefined;
     onSaveSoundPreset(
       finalName,
       toneId,
       { ...ccValues },
       tuningHz,
-      transposeSemitones
+      transposeSemitones,
+      layer
     );
     setPresetDraftName('');
   };
@@ -706,6 +808,7 @@ export function MidiSoundDrawer({
                         })}
                       />
                     </div>
+                    {renderLayerCcSliders(MIDI_DUAL_LAYER_VOLUME_CH, 'mano izquierda')}
                   </div>
 
                   <div className="space-y-2 rounded-xl border border-amber-400/20 bg-amber-950/15 p-2.5">
@@ -751,13 +854,28 @@ export function MidiSoundDrawer({
                         })}
                       />
                     </div>
+                    {renderLayerCcSliders(MIDI_DUAL_MAIN_VOLUME_CH, 'mano derecha')}
                   </div>
                 </div>
 
                 <div className="space-y-2 rounded-lg border border-stone-800/70 bg-stone-950/40 p-2.5">
-                  <div className="flex items-center justify-between text-[11px] text-stone-400">
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-stone-400">
                     <span>Punto de división</span>
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1.5">
+                      {(keyboardModeState.splitLeftOctaveShift !== 0 ||
+                        keyboardModeState.splitRightOctaveShift !== 0) && (
+                        <Button
+                          onClick={() => {
+                            midi.setSplitLeftOctaveShift?.(0);
+                            midi.setSplitRightOctaveShift?.(0);
+                          }}
+                          disabled={!canUseSysexSettings}
+                          aria-label="Restablecer octavas Split a 0"
+                          className="rounded-md border border-amber-400/30 bg-amber-400/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-200 hover:bg-amber-400/20 disabled:opacity-40"
+                        >
+                          Octavas 0/0
+                        </Button>
+                      )}
                       <Button
                         onClick={() =>
                           midi.setSplitPoint?.(keyboardModeState.splitPoint - 1)
@@ -865,6 +983,7 @@ export function MidiSoundDrawer({
                         })}
                       />
                     </div>
+                    {renderLayerCcSliders(MIDI_DUAL_MAIN_VOLUME_CH, 'capa 1')}
                   </div>
 
                   <div className="space-y-2 rounded-xl border border-sky-400/20 bg-sky-950/20 p-2.5">
@@ -906,15 +1025,32 @@ export function MidiSoundDrawer({
                         })}
                       />
                     </div>
+                    {renderLayerCcSliders(MIDI_DUAL_LAYER_VOLUME_CH, 'capa 2')}
                   </div>
                 </div>
 
                 <div className="space-y-1 rounded-lg border border-stone-800/70 bg-stone-950/40 p-2.5">
-                  <div className="flex items-center justify-between text-[11px] text-stone-400">
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-stone-400">
                     <span>Balance Dual (T1:T2)</span>
-                    <span className="font-medium tabular-nums text-stone-200">
-                      {dualL}:{dualR}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      {(keyboardModeState.dualTone1OctaveShift !== 0 ||
+                        keyboardModeState.dualTone2OctaveShift !== 0) && (
+                        <Button
+                          onClick={() => {
+                            midi.setDualTone1OctaveShift?.(0);
+                            midi.setDualTone2OctaveShift?.(0);
+                          }}
+                          disabled={!canUseSysexSettings}
+                          aria-label="Restablecer octavas Dual a 0"
+                          className="rounded-md border border-amber-400/30 bg-amber-400/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-200 hover:bg-amber-400/20 disabled:opacity-40"
+                        >
+                          Octavas 0/0
+                        </Button>
+                      )}
+                      <span className="font-medium tabular-nums text-stone-200">
+                        {dualL}:{dualR}
+                      </span>
+                    </div>
                   </div>
                   <Slider
                     min={0}

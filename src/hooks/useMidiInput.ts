@@ -42,6 +42,7 @@ import {
   buildMetronomeTempoSet,
   buildMetronomeToneSet,
   buildMetronomeVolumeSet,
+  buildModeTonesReadRequests,
   buildPianoSettingsReadRequests,
   buildSplitBalanceSet,
   buildSplitLeftOctaveShiftSet,
@@ -833,13 +834,31 @@ export function useMidiInput(
     [selectedOutputId, status]
   );
 
+  const scheduleModeTonesRefresh = useCallback(() => {
+    if (!adapterRef.current.supportsSysEx() || !selectedInputIdRef.current) return;
+    clearHandshakeTimers();
+    const timerId = window.setTimeout(() => {
+      if (selectedOutputIdRef.current && selectedInputIdRef.current) {
+        sendFramesSpaced(
+          buildModeTonesReadRequests(),
+          DEFAULT_BANK_PROGRAM_GAP_MS
+        );
+      }
+    }, 120);
+    handshakeTimersRef.current.push(timerId);
+  }, [clearHandshakeTimers, sendFramesSpaced]);
+
   const setKeyboardMode = useCallback(
     (mode: 0 | 1 | 2 | 3): boolean => {
       setKeyboardModeState((prev) => ({ ...prev, mode }));
       if (!ensureHandshakeForOutput()) return false;
-      return adapterRef.current.sendFrames([buildKeyboardModeSet(mode)]);
+      const sent = adapterRef.current.sendFrames([buildKeyboardModeSet(mode)]);
+      if (sent) {
+        scheduleModeTonesRefresh();
+      }
+      return sent;
     },
-    [ensureHandshakeForOutput]
+    [ensureHandshakeForOutput, scheduleModeTonesRefresh]
   );
 
   const setSplitPoint = useCallback(
