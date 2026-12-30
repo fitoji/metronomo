@@ -5,13 +5,9 @@ import {
   nextGapPattern,
   type GapPattern,
 } from '@/lib/beatPatterns';
-import { useMetronome, type BeatEvent } from '@/hooks/useMetronome';
+import type { BeatAccent, MetronomeSound } from '@/lib/metronomeAudio';
 import {
-  scheduleMetronomeClick,
-  type BeatAccent,
-  type MetronomeSound,
-} from '@/lib/metronomeAudio';
-import {
+  DEFAULT_TIME_SIGNATURE,
   MAX_BPM,
   MIN_BPM,
   MÄLZEL_SCALE,
@@ -21,6 +17,8 @@ import {
   nextTimeSignature,
   type TimeSignature,
 } from '@/lib/tempo';
+import { disposeAudioEngineAdapter, getAudioEngineAdapter } from '@/platform';
+import type { AudioTickEvent } from '@/platform/types';
 
 interface UseMetronomeEngineOptions {
   metronomeSound: MetronomeSound;
@@ -53,6 +51,9 @@ export function useMetronomeEngine({
   onAfterStop,
   onCountInComplete,
 }: UseMetronomeEngineOptions) {
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [bpm, setBpm] = useState(120);
+  const [timeSignature, setTimeSignature] = useState<TimeSignature>(DEFAULT_TIME_SIGNATURE);
   const [activeBeat, setActiveBeat] = useState(-1);
   const [beatPulse, setBeatPulse] = useState(0);
   const [beatAccents, setBeatAccents] = useState<BeatAccent[]>(() =>
@@ -63,7 +64,16 @@ export function useMetronomeEngine({
   const [isCountingIn, setIsCountingIn] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
 
-  const audioCtxRef = useRef<AudioContext | null>(null);
+  const adapterRef = useRef<ReturnType<typeof getAudioEngineAdapter> | null>(null);
+  if (!adapterRef.current) {
+    adapterRef.current = getAudioEngineAdapter();
+  }
+  const getAdapter = useCallback(() => {
+    if (!adapterRef.current) {
+      adapterRef.current = getAudioEngineAdapter();
+    }
+    return adapterRef.current;
+  }, []);
   const playingRef = useRef(false);
   const isMutedRef = useRef(isMuted);
   const beatAccentsRef = useRef<BeatAccent[]>(beatAccents);
@@ -73,10 +83,9 @@ export function useMetronomeEngine({
   const metronomeVolumeRef = useRef(metronomeVolume);
   const pomodoroSoundEnabledRef = useRef(pomodoroSoundEnabled);
   const visualLatencyOffsetRef = useRef(visualLatencyOffsetMs);
-  const timeSignatureRef = useRef<TimeSignature>('4/4');
+  const timeSignatureRef = useRef<TimeSignature>(DEFAULT_TIME_SIGNATURE);
   const bpmRef = useRef<number>(120);
   const tapTimestampsRef = useRef<number[]>([]);
-  const scheduledOscillatorsRef = useRef<Set<AudioScheduledSourceNode>>(new Set());
   const visualTimersRef = useRef<Set<number>>(new Set());
   const onBeatTargetRef = useRef(onBeatTarget);
   const onBeforeStartRef = useRef(onBeforeStart);
@@ -91,69 +100,44 @@ export function useMetronomeEngine({
     metronomeVolumeRef.current = metronomeVolume;
     pomodoroSoundEnabledRef.current = pomodoroSoundEnabled;
     visualLatencyOffsetRef.current = Math.max(0, visualLatencyOffsetMs);
+    timeSignatureRef.current = timeSignature;
+    bpmRef.current = bpm;
     onBeatTargetRef.current = onBeatTarget;
     onBeforeStartRef.current = onBeforeStart;
     onAfterStopRef.current = onAfterStop;
     onCountInCompleteRef.current = onCountInComplete;
   });
 
-  const clearScheduledClicks = useCallback(() => {
-    for (const osc of scheduledOscillatorsRef.current) {
-      try {
-        osc.stop();
-      } catch {
-        // The oscillator already ended.
-      }
-    }
-    scheduledOscillatorsRef.current.clear();
+  useEffect(() => {
+    getAdapter().updateSoundConfig({
+      sound: metronomeSound,
+      volume: metronomeVolume,
+      accents: beatAccents,
+      gapPattern,
+      muted: isMuted,
+    });
+  }, [beatAccents, gapPattern, getAdapter, isMuted, metronomeSound, metronomeVolume]);
+
+  const clearVisualTimers = useCallback(() => {
     for (const timer of visualTimersRef.current) {
       window.clearTimeout(timer);
     }
     visualTimersRef.current.clear();
   }, []);
 
-  const playPomodoroChime = useCallback(() => {
-    if (!pomodoroSoundEnabledRef.current) return;
-    try {
-      if (!audioCtxRef.current) {
-        audioCtxRef.current = new AudioContext();
-      }
-      const ctx = audioCtxRef.current;
-      void ctx.resume().catch(() => undefined);
-      const now = ctx.currentTime;
-      const notes = [523.25, 659.25];
-      notes.forEach((freq, idx) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        const startAt = now + idx * 0.16;
-        osc.type = 'sine';
-        osc.frequency.value = freq;
-        gain.gain.setValueAtTime(0.001, startAt);
-        gain.gain.exponentialRampToValueAtTime(0.18, startAt + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.001, startAt + 0.45);
-        osc.connect(gain).connect(ctx.destination);
-        osc.start(startAt);
-        osc.stop(startAt + 0.48);
-        osc.onended = () => gain.disconnect();
-      });
-    } catch {
-      // Ignore audio errors when AudioContext cannot start without user gesture.
-    }
-  }, []);
+  useEffect(() => {
+    const adapter = getAdapter();
 
-  const handleTick = useCallback(
-    ({ beat, bar, leadMs, targetTimeMs, isSubdivision }: BeatEvent) => {
-      const ctx = audioCtxRef.current;
-      if (!ctx || !playingRef.current) return;
+    const handleTick = ({
+      beat,
+      bar,
+      leadMs,
+      targetTimeMs,
+      outputLatencyMs,
+      isSubdivision,
+    }: AudioTickEvent) => {
+      if (!playingRef.current) return;
 
-      // The worker sends each beat ahead of time; schedule the click on the
-      // AudioContext clock so main-thread timer jitter does not shift the pulse.
-      const leadSeconds = Math.max(0, leadMs) / 1000;
-      const when = ctx.currentTime + leadSeconds;
-      const outputLatencyMs =
-        typeof ctx.outputLatency === 'number' && Number.isFinite(ctx.outputLatency)
-          ? ctx.outputLatency * 1000
-          : 0;
       const { beatsPerBar, subdivisions } = TIME_SIGNATURE_CONFIG[timeSignatureRef.current];
       onBeatTargetRef.current(
         targetTimeMs,
@@ -164,32 +148,19 @@ export function useMetronomeEngine({
         beat,
         beatsPerBar
       );
+
       const gapBars = gapPatternRef.current;
       const isGapBar = gapBars > 0 && bar % (gapBars + 1) === gapBars;
-      const accent = beatAccentsRef.current[beat] ?? (beat === 0 ? 'accent' : 'normal');
 
-      if (!isMutedRef.current && !isGapBar && accent !== 'mute') {
-        const isTripletSub = timeSignatureRef.current === '12/8' && beat % 3 !== 0;
-        scheduleMetronomeClick(ctx, {
-          when,
-          beat,
-          isSubdivision: isTripletSub,
-          accent,
-          sound: metronomeSoundRef.current,
-          volume: metronomeVolumeRef.current,
-          onNodeCreated: (node, gain) => {
-            scheduledOscillatorsRef.current.add(node);
-            node.onended = () => {
-              scheduledOscillatorsRef.current.delete(node);
-              gain.disconnect();
-            };
-          },
-        });
-      }
-
+      // Schedule against the absolute target so transport jitter (worker message
+      // transit on web, IPC channel delivery on Tauri) never delays the visual beat.
+      const nowMs = performance.now();
+      const absoluteTargetMs = Number.isFinite(targetTimeMs)
+        ? targetTimeMs
+        : nowMs + Math.max(0, leadMs);
       const visualDelayMs = Math.max(
         0,
-        leadSeconds * 1000 + outputLatencyMs + visualLatencyOffsetRef.current
+        absoluteTargetMs + outputLatencyMs + visualLatencyOffsetRef.current - nowMs
       );
       const visualTimer = window.setTimeout(() => {
         visualTimersRef.current.delete(visualTimer);
@@ -203,47 +174,58 @@ export function useMetronomeEngine({
         }
       }, visualDelayMs);
       visualTimersRef.current.add(visualTimer);
-    },
-    []
-  );
-
-  const { isPlaying, bpm, timeSignature, start, stop, changeBpm, changeTimeSignature } =
-    useMetronome(handleTick);
-
-  useEffect(() => {
-    timeSignatureRef.current = timeSignature;
-    bpmRef.current = bpm;
-  }, [timeSignature, bpm]);
-
-  useEffect(() => {
-    return () => {
-      clearScheduledClicks();
-      const ctx = audioCtxRef.current;
-      audioCtxRef.current = null;
-      if (ctx) void ctx.close().catch(() => undefined);
     };
-  }, [clearScheduledClicks]);
+
+    const unsubTick = adapter.onTick(handleTick);
+    const unsubState = adapter.onStateChange((playing) => {
+      setIsPlaying(playing);
+    });
+
+    return () => {
+      unsubTick();
+      unsubState();
+      clearVisualTimers();
+      playingRef.current = false;
+      isCountingInRef.current = false;
+      disposeAudioEngineAdapter();
+      adapterRef.current = null;
+    };
+  }, [clearVisualTimers, getAdapter]);
+
+  const playPomodoroChime = useCallback(() => {
+    getAdapter().playChime(pomodoroSoundEnabledRef.current);
+  }, [getAdapter]);
+
+  const changeBpm = useCallback((newBpm: number) => {
+    setBpm(newBpm);
+    bpmRef.current = newBpm;
+    getAdapter().setBpm(newBpm);
+  }, [getAdapter]);
+
+  const changeTimeSignature = useCallback((next: TimeSignature) => {
+    setTimeSignature(next);
+    timeSignatureRef.current = next;
+    getAdapter().setTimeSignature(next);
+  }, [getAdapter]);
 
   const handlePlayStop = useCallback(() => {
     if (isPlaying) {
       playingRef.current = false;
       isCountingInRef.current = false;
       setIsCountingIn(false);
-      stop();
+      getAdapter().stop();
+      setIsPlaying(false);
       setActiveBeat(-1);
       setIsGapActive(false);
-      clearScheduledClicks();
+      clearVisualTimers();
       onAfterStopRef.current(bpmRef.current);
       return;
     }
-    if (!audioCtxRef.current) {
-      audioCtxRef.current = new AudioContext();
-    }
     onBeforeStartRef.current();
     playingRef.current = true;
-    void audioCtxRef.current.resume().catch(() => undefined);
-    start();
-  }, [clearScheduledClicks, isPlaying, start, stop]);
+    setIsPlaying(true);
+    getAdapter().start(bpmRef.current, timeSignatureRef.current);
+  }, [clearVisualTimers, getAdapter, isPlaying]);
 
   const handleStartPractice = useCallback(
     (practiceStatus: 'idle' | 'running' | 'paused', startPracticeTimer: () => void) => {
@@ -251,26 +233,24 @@ export function useMetronomeEngine({
         isCountingInRef.current = false;
         setIsCountingIn(false);
         playingRef.current = false;
-        stop();
+        getAdapter().stop();
+        setIsPlaying(false);
         setActiveBeat(-1);
         setIsGapActive(false);
-        clearScheduledClicks();
+        clearVisualTimers();
         return;
       }
       if (practiceStatus === 'idle' && countInEnabled && !isPlaying) {
-        if (!audioCtxRef.current) {
-          audioCtxRef.current = new AudioContext();
-        }
         isCountingInRef.current = true;
         setIsCountingIn(true);
         playingRef.current = true;
-        void audioCtxRef.current.resume().catch(() => undefined);
-        start();
+        setIsPlaying(true);
+        getAdapter().start(bpmRef.current, timeSignatureRef.current);
         return;
       }
       startPracticeTimer();
     },
-    [clearScheduledClicks, countInEnabled, isCountingIn, isPlaying, start, stop]
+    [clearVisualTimers, countInEnabled, getAdapter, isCountingIn, isPlaying]
   );
 
   const handleCycleTimeSignature = useCallback(() => {
@@ -308,10 +288,10 @@ export function useMetronomeEngine({
   const toggleMute = useCallback(() => {
     setIsMuted((muted) => {
       const next = !muted;
-      if (next) clearScheduledClicks();
+      if (next) getAdapter().clearScheduled();
       return next;
     });
-  }, [clearScheduledClicks]);
+  }, [getAdapter]);
 
   const stepScale = useCallback(
     (direction: 1 | -1) => {
