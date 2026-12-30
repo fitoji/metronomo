@@ -4,6 +4,7 @@ import {
   buildBankSelectAndProgramChange,
   buildCoarseTransposeFrames,
   buildControlChange,
+  buildProgramChangeLatchFrames,
   buildResetAllControllers,
   buildRpnFrames,
   clampMidiChannel0,
@@ -11,11 +12,16 @@ import {
 } from '@/lib/midiOut';
 import {
   findMatchingRolandTone,
+  findRolandToneByDt1,
   FP30X_TUNING_PRESETS,
+  getRolandToneDt1Encoding,
+  getRolandTonesByCategory,
   readStoredFavoriteToneIds,
   readStoredSoundPresets,
   ROLAND_FP30X_TONES,
+  ROLAND_TONE_CATEGORIES,
   toggleFavoriteToneId,
+  toneUsesBankProgram,
   writeStoredFavoriteToneIds,
   writeStoredSoundPresets,
 } from '@/lib/rolandFp30x';
@@ -29,7 +35,7 @@ describe('midiOut builders', () => {
     expect(clampMidiData(200)).toBe(127);
   });
 
-  test('builds Bank Select (CC#0, CC#32) and Program Change (pc - 1) on Channel 4', () => {
+  test('builds Bank Select (CC#0, CC#32), Program Change (pc - 1), and latch frames', () => {
     expect(buildBankSelectAndProgramChange(4, 0, 68, 1)).toEqual([
       [0xb3, 0, 0],
       [0xb3, 32, 68],
@@ -39,6 +45,10 @@ describe('midiOut builders', () => {
       [0xb3, 0, 8],
       [0xb3, 32, 71],
       [0xc3, 4],
+    ]);
+    expect(buildProgramChangeLatchFrames(4, 60, 1)).toEqual([
+      [0x93, 60, 1],
+      [0x83, 60, 0],
     ]);
   });
 
@@ -68,25 +78,63 @@ describe('midiOut builders', () => {
 });
 
 describe('rolandFp30x catalog', () => {
-  test('contains all 56 official panel tones with valid MIDI ranges', () => {
-    expect(ROLAND_FP30X_TONES).toHaveLength(56);
+  test('contains all 153 sounds across 9 categories with unique MSB/LSB/PC tuples', () => {
+    expect(ROLAND_TONE_CATEGORIES).toEqual([
+      'Piano',
+      'E.Piano',
+      'Organ',
+      'Strings',
+      'Pad',
+      'Synth',
+      'Other',
+      'Drums',
+      'GM2',
+    ]);
+    expect(ROLAND_FP30X_TONES).toHaveLength(153);
+    expect(getRolandTonesByCategory('Piano')).toHaveLength(8);
+    expect(getRolandTonesByCategory('E.Piano')).toHaveLength(7);
+    expect(getRolandTonesByCategory('Organ')).toHaveLength(13);
+    expect(getRolandTonesByCategory('Strings')).toHaveLength(8);
+    expect(getRolandTonesByCategory('Pad')).toHaveLength(7);
+    expect(getRolandTonesByCategory('Synth')).toHaveLength(3);
+    expect(getRolandTonesByCategory('Other')).toHaveLength(6);
+    expect(getRolandTonesByCategory('Drums')).toHaveLength(9);
+    expect(getRolandTonesByCategory('GM2')).toHaveLength(92);
+
+    const seenIds = new Set<string>();
+    const seenTriples = new Set<string>();
     for (const tone of ROLAND_FP30X_TONES) {
+      expect(seenIds.has(tone.id)).toBe(false);
+      seenIds.add(tone.id);
+      const triple = `${tone.msb}:${tone.lsb}:${tone.pc}`;
+      expect(seenTriples.has(triple)).toBe(false);
+      seenTriples.add(triple);
+
       expect(tone.msb).toBeGreaterThanOrEqual(0);
       expect(tone.msb).toBeLessThanOrEqual(127);
       expect(tone.lsb).toBeGreaterThanOrEqual(0);
       expect(tone.lsb).toBeLessThanOrEqual(127);
       expect(tone.pc).toBeGreaterThanOrEqual(1);
       expect(tone.pc).toBeLessThanOrEqual(128);
+
+      const encoded = getRolandToneDt1Encoding(tone);
+      expect(findRolandToneByDt1(encoded.categoryIndex, encoded.toneIndex)).toEqual(tone);
     }
+
+    expect(toneUsesBankProgram(getRolandTonesByCategory('Piano')[0])).toBe(false);
+    expect(toneUsesBankProgram(getRolandTonesByCategory('Drums')[0])).toBe(true);
+    expect(toneUsesBankProgram(getRolandTonesByCategory('GM2')[0])).toBe(true);
     expect(FP30X_TUNING_PRESETS.some((p) => p.hz === 440 && p.msb === 0x40 && p.lsb === 0)).toBe(
       true
     );
   });
 
-  test('matches official tones by MSB/LSB/PC', () => {
+  test('matches tones by MSB/LSB/PC across panel, Drums, and GM2 banks', () => {
     expect(findMatchingRolandTone(68, 1, 0)?.id).toBe('fp30x-concert-piano');
     expect(findMatchingRolandTone(71, 5, 8)?.id).toBe('fp30x-1976-suitcase');
     expect(findMatchingRolandTone(71, 50, 0)?.id).toBe('fp30x-rich-strings');
+    expect(findMatchingRolandTone(0, 1, 120)?.id).toBe('fp30x-drum-standard-set');
+    expect(findMatchingRolandTone(0, 1, 121)?.id).toBe('fp30x-gm2-piano-1');
     expect(findMatchingRolandTone(99, 99, 0)).toBeUndefined();
   });
 

@@ -68,6 +68,9 @@ export function buildCoarseTransposeFrames(
   return buildRpnFrames(channel1Based, 0x00, 0x02, 64 + clampedSemitones);
 }
 
+export const DEFAULT_BANK_PROGRAM_GAP_MS = 20;
+export const POST_PROGRAM_CHANGE_LATCH_DELAY_MS = 80;
+
 export function buildNoteOn(
   channel1Based: number,
   note: number,
@@ -80,4 +83,15 @@ export function buildNoteOn(
 export function buildNoteOff(channel1Based: number, note: number): number[] {
   const ch = clampMidiChannel0(channel1Based);
   return [0x80 | ch, clampMidiData(note), 0];
+}
+
+export function buildProgramChangeLatchFrames(
+  channel1Based: number,
+  latchNote = 60,
+  latchVelocity = 1
+): [number[], number[]] {
+  return [
+    buildNoteOn(channel1Based, latchNote, Math.max(1, latchVelocity)),
+    buildNoteOff(channel1Based, latchNote),
+  ];
 }
