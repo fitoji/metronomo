@@ -539,7 +539,56 @@ export function ScoreStaffPanel({
                 {loadedScore.practiceMode === 'wait' ? 'Espera ON' : 'Espera'}
               </Button>
 
-              {(loadedScore.practiceMode === 'wait' ||
+              <Button
+                onClick={() =>
+                  loadedScore.practiceMode === 'tempo'
+                    ? loadedScore.setPracticeMode('off')
+                    : loadedScore.startTempoPractice(bpm)
+                }
+                aria-label={
+                  loadedScore.practiceMode === 'tempo'
+                    ? 'Detener modo Tempo'
+                    : 'Activar modo Tempo'
+                }
+                className={cn(
+                  'inline-flex h-6 items-center gap-1 rounded-lg border px-2 text-[10px] font-medium transition-colors',
+                  loadedScore.practiceMode === 'tempo'
+                    ? 'border-sky-400/45 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25'
+                    : 'border-stone-700/80 bg-stone-900/80 text-stone-300 hover:border-sky-400/35 hover:text-sky-200'
+                )}
+              >
+                {loadedScore.practiceMode === 'tempo' ? 'Tempo ON' : 'Tempo'}
+              </Button>
+
+              {loadedScore.score.measures.length > 1 && (
+                <Button
+                  onClick={() => {
+                    if (loadedScore.loopRange) {
+                      loadedScore.setLoopRange(null);
+                    } else {
+                      const first = loadedScore.score!.measures[0]?.number ?? 1;
+                      const last = Math.min(
+                        first + 3,
+                        loadedScore.score!.measures[loadedScore.score!.measures.length - 1]?.number ?? first
+                      );
+                      loadedScore.setLoopRange({ startMeasure: first, endMeasure: last });
+                    }
+                  }}
+                  aria-label="Activar o desactivar bucle A-B"
+                  className={cn(
+                    'inline-flex h-6 items-center gap-1 rounded-lg border px-2 text-[10px] font-medium transition-colors tabular-nums',
+                    loadedScore.loopRange
+                      ? 'border-amber-400/45 bg-amber-400/15 text-amber-200'
+                      : 'border-stone-700/80 bg-stone-900/80 text-stone-400 hover:text-amber-200'
+                  )}
+                >
+                  {loadedScore.loopRange
+                    ? `A–B ${loadedScore.loopRange.startMeasure}–${loadedScore.loopRange.endMeasure}`
+                    : 'Bucle A–B'}
+                </Button>
+              )}
+
+              {(loadedScore.practiceMode !== 'off' ||
                 loadedScore.practiceSummary.hitCount > 0 ||
                 loadedScore.practiceSummary.wrongCount > 0) && (
                 <span
@@ -654,7 +703,10 @@ export function ScoreStaffPanel({
             keepInStaff={keepInStaff}
             activeColumnIndex={loadedScore.activeColumnIndex}
             noteResults={loadedScore.noteResults}
-            isAnimatingPlayhead={loadedScore.isAuditioning}
+            loopRange={loadedScore.loopRange}
+            isAnimatingPlayhead={
+              loadedScore.isAuditioning || loadedScore.practiceMode === 'tempo'
+            }
             playheadBeatsGetterRef={loadedScore.playheadBeatsGetterRef}
             onSelectColumn={loadedScore.setActiveColumnIndex}
             compact={compact}

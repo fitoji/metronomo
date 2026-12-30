@@ -322,7 +322,7 @@ function App() {
   const calibrationOnsetRef = useRef<(timestamp: number) => boolean>(() => false);
   const replayIsPlayingRef = useRef(false);
   const auditionIsPlayingRef = useRef(false);
-  const practiceNoteOnRef = useRef<(midi: number) => boolean>(() => false);
+  const practiceNoteOnRef = useRef<(midi: number, timestampMs?: number) => boolean>(() => false);
   const replayRecordRef = useRef<
     (event: import('@/lib/midi').MidiEvent, rhythm?: import('@/lib/rhythmEval').RhythmEvaluation | null) => void
   >(() => {});
@@ -351,7 +351,7 @@ function App() {
         return;
       }
       if (calibrationOnsetRef.current(event.timestamp)) return;
-      practiceNoteOnRef.current(event.note);
+      practiceNoteOnRef.current(event.note, event.timestamp);
       if (!playingRef.current) {
         replayRecordRef.current(event);
         return;
@@ -500,6 +500,15 @@ function App() {
       toast.error('No se pudo cargar la partitura', {
         description: message,
         duration: 6000,
+      });
+    },
+    onPracticeComplete: (summary, weakest) => {
+      const weakestText = weakest
+        ? ` · Compás con más fallos: ${weakest.measure} (${weakest.misses})`
+        : '';
+      toast.info(`Práctica completada: ${summary.accuracyPct}%`, {
+        description: `${summary.hitCount} aciertos · ${summary.wrongCount} errores · ${summary.missedCount} omitidas${weakestText}`,
+        duration: 7000,
       });
     },
   });

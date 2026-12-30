@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import {
+  evaluateTempoModeOnset,
   evaluateWaitModeStep,
+  findWeakestMeasure,
   summarizeScorePractice,
 } from '@/lib/scorePracticeEval';
 import type { ScoreColumn } from '@/lib/scoreTypes';
@@ -89,6 +91,50 @@ describe('scorePracticeEval', () => {
       wrongCount: 1,
       missedCount: 1,
       accuracyPct: 50,
+    });
+  });
+
+  test('evaluates Tempo Mode onset deltas and identifies weakest measure', () => {
+    const empty = new Map();
+    const hit = evaluateTempoModeOnset(
+      [polyColumn],
+      empty,
+      60,
+      1000 + 492, // 8 ms early relative to expected 1500 ms at 120 BPM (beat 1)
+      1000,
+      120,
+      0,
+      { perfectMs: 15, onTimeMs: 30, maxWindowMs: 130 }
+    );
+    expect(hit).toEqual({
+      matchedNoteId: 'n1',
+      status: 'perfect',
+      deltaMs: -8,
+    });
+
+    const early = evaluateTempoModeOnset(
+      [polyColumn],
+      empty,
+      64,
+      1000 + 440, // 60 ms early
+      1000,
+      120,
+      0,
+      { perfectMs: 15, onTimeMs: 30, maxWindowMs: 130 }
+    );
+    expect(early).toEqual({
+      matchedNoteId: 'n2',
+      status: 'early',
+      deltaMs: -60,
+    });
+
+    const missedMap = new Map([
+      ['n1', { status: 'missed' as const }],
+      ['n2', { status: 'missed' as const }],
+    ]);
+    expect(findWeakestMeasure([polyColumn], missedMap)).toEqual({
+      measure: 1,
+      misses: 2,
     });
   });
 });

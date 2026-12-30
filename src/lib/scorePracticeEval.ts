@@ -1,4 +1,12 @@
-import type { ScoreColumn, ScoreNoteResult } from '@/lib/scoreTypes';
+import {
+  DEFAULT_TIMING_THRESHOLDS,
+  type TimingThresholds,
+} from '@/lib/rhythmEval';
+import {
+  beatsToMs,
+  type ScoreColumn,
+  type ScoreNoteResult,
+} from '@/lib/scoreTypes';
 
 export type WaitModeOutcome = 'hit' | 'ignored-held' | 'ignored-duplicate' | 'wrong';
 
@@ -60,6 +68,93 @@ export function evaluateWaitModeStep(
     nextMatchedIds,
     advance: false,
   };
+}
+
+export interface TempoModeHitResult {
+  matchedNoteId: string;
+  status: 'perfect' | 'ontime' | 'early' | 'late';
+  deltaMs: number;
+}
+
+/**
+ * Evaluates a note-on in Play-Along Tempo Mode against the nearest un-hit
+ * column containing that pitch inside `thresholds.maxWindowMs`.
+ */
+export function evaluateTempoModeOnset(
+  columns: readonly ScoreColumn[],
+  noteResults: ReadonlyMap<string, ScoreNoteResult>,
+  noteMidi: number,
+  onsetMs: number,
+  anchorMs: number,
+  bpm: number,
+  startBeats: number,
+  thresholds: Partial<TimingThresholds> = {}
+): TempoModeHitResult | null {
+  const { perfectMs, onTimeMs, maxWindowMs } = {
+    ...DEFAULT_TIMING_THRESHOLDS,
+    ...thresholds,
+  };
+
+  let bestNoteId: string | null = null;
+  let bestDelta = Infinity;
+
+  for (const col of columns) {
+    const expectedMs = anchorMs + beatsToMs(col.onsetBeats - startBeats, bpm);
+    const deltaMs = onsetMs - expectedMs;
+    if (Math.abs(deltaMs) > maxWindowMs) continue;
+
+    const matching = col.attackNotes.find(
+      (n) => n.midi === noteMidi && !noteResults.has(n.id)
+    );
+    if (!matching) continue;
+
+    if (Math.abs(deltaMs) < Math.abs(bestDelta)) {
+      bestNoteId = matching.id;
+      bestDelta = deltaMs;
+    }
+  }
+
+  if (bestNoteId === null) return null;
+
+  const roundedDelta = Math.round(bestDelta);
+  const absDelta = Math.abs(roundedDelta);
+  const status: TempoModeHitResult['status'] =
+    absDelta <= perfectMs
+      ? 'perfect'
+      : absDelta <= onTimeMs
+        ? 'ontime'
+        : roundedDelta < 0
+          ? 'early'
+          : 'late';
+
+  return {
+    matchedNoteId: bestNoteId,
+    status,
+    deltaMs: roundedDelta,
+  };
+}
+
+export function findWeakestMeasure(
+  columns: readonly ScoreColumn[],
+  noteResults: ReadonlyMap<string, ScoreNoteResult>
+): { measure: number; misses: number } | null {
+  const counts = new Map<number, number>();
+  for (const col of columns) {
+    for (const note of col.attackNotes) {
+      const status = noteResults.get(note.id)?.status;
+      if (status === 'missed' || status === 'wrong') {
+        counts.set(col.measure, (counts.get(col.measure) ?? 0) + 1);
+      }
+    }
+  }
+
+  let best: { measure: number; misses: number } | null = null;
+  for (const [measure, misses] of counts.entries()) {
+    if (!best || misses > best.misses) {
+      best = { measure, misses };
+    }
+  }
+  return best;
 }
 
 export interface ScorePracticeSummary {
