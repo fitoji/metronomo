@@ -30,6 +30,12 @@ const StudioWorkspace = lazy(() =>
   import('@/components/StudioWorkspace').then((m) => ({ default: m.StudioWorkspace }))
 );
 import { useAppPreferences } from '@/hooks/useAppPreferences';
+import {
+  KEY_SIGNATURES,
+  writeStoredHandSplitMode,
+  writeStoredKeySignature,
+  type KeySignatureId,
+} from '@/lib/staffNotation';
 import { useCardLayout } from '@/hooks/useCardLayout';
 import { useMetronomeEngine } from '@/hooks/useMetronomeEngine';
 import { useMidiInput } from '@/hooks/useMidiInput';
@@ -47,6 +53,7 @@ import { useStudioWorkspaceState } from '@/hooks/useStudioWorkspaceState';
 import { useVisualEffects } from '@/hooks/useVisualEffects';
 import { useWakeLock } from '@/hooks/useWakeLock';
 import { type CardId } from '@/lib/layout';
+import { isTauriRuntime } from '@/platform';
 import { getFileExportAdapter } from '@/platform';
 import {
   exportPracticeData,
@@ -190,10 +197,16 @@ function App() {
     setStats(computePracticeStats(sessions));
   }, []);
 
+  const midiActiveSecondsRef = useRef(0);
   const saveSession = useCallback(
     async (session: SavePracticeSessionInput) => {
       try {
-        const id = await savePracticeSession(session);
+        const activeSeconds =
+          midiActiveSecondsRef.current > 0 ? midiActiveSecondsRef.current : null;
+        const id = await savePracticeSession({
+          ...session,
+          ...(session.activeSeconds !== undefined ? {} : { activeSeconds }),
+        });
         setSaveError(false);
         void refreshStats().catch(() => undefined);
         return id;
@@ -303,6 +316,7 @@ function App() {
 
   useEffect(() => {
     midiStumblesRecordRef.current = midiStumbles.recordMidiEvent;
+    midiActiveSecondsRef.current = midiStumbles.dynamics.activeSeconds;
     currentBpmRef.current = bpm;
     currentSubdivisionsRef.current = timeSignature === '12/8' ? 3 : 1;
   });
@@ -374,18 +388,24 @@ function App() {
       if (midi.status !== 'connected') return;
       const summary = getSessionSummaryForSave();
       if (!summary) return;
+      const transport: 'usb' | 'ble-5ms' | 'web' = !isTauriRuntime()
+        ? 'web'
+        : midi.isBluetoothPort || midi.isBleLattice
+          ? 'ble-5ms'
+          : 'usb';
       void saveMidiSession({
         bpm: stoppedBpm,
         avgOffsetMs: summary.avgOffsetMs,
         stdDevMs: summary.stdDevMs,
         accuracyPct: summary.accuracyPct,
         notesEvaluated: summary.evaluatedCount,
+        transport,
       })
         .then(() => listMidiSessions(30))
         .then((rows) => setMidiStats(computeMidiStats(rows)))
         .catch(() => undefined);
     };
-  }, [midi.status, getSessionSummaryForSave]);
+  }, [midi.status, midi.isBluetoothPort, midi.isBleLattice, getSessionSummaryForSave]);
   const [midiCardVisible, setMidiCardVisible] = useState(false);
   const [soundDrawerOpen, setSoundDrawerOpen] = useState(false);
   const {
@@ -475,6 +495,15 @@ function App() {
       setBeatAccents(defaultAccentsForSignature(preset.timeSignature));
       setActiveBeat(-1);
       practice.setStudyTopic(preset.topic);
+      if (
+        preset.keySignature &&
+        (KEY_SIGNATURES as readonly string[]).includes(preset.keySignature)
+      ) {
+        writeStoredKeySignature(preset.keySignature as KeySignatureId);
+      }
+      if (preset.handSplit) {
+        writeStoredHandSplitMode(preset.handSplit);
+      }
       if (midi.status === 'connected') {
         if (preset.midiSoundPresetId) {
           const foundPreset = soundPresets.find((p) => p.id === preset.midiSoundPresetId);
@@ -665,6 +694,8 @@ function App() {
             onToggleCollapsed: handleTogglePianoDockCollapsed,
             soundDrawerOpen,
             onToggleSoundDrawer: () => setSoundDrawerOpen((prev) => !prev),
+            replay: midiReplay,
+            stumbles: midiStumbles.stumbles,
           }}
           minimizedContent={{
             pomodoro: (

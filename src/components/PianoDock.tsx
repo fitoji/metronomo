@@ -24,6 +24,8 @@ import {
 import { PianoKeyboard } from '@/components/PianoKeyboard';
 import { StudioSelect } from '@/components/StudioSelect';
 import { StudioTooltip } from '@/components/StudioTooltip';
+import type { MidiReplayControls } from '@/components/MidiPracticeCard';
+import type { StumbleSummary } from '@/lib/stumbles';
 import type { UseMidiInputResult } from '@/hooks/useMidiInput';
 import type { UsePianoViewportResult } from '@/hooks/usePianoViewport';
 import { detectChord, type DetectedChord } from '@/lib/chords';
@@ -56,6 +58,8 @@ export interface PianoDockProps {
   onToggleCollapsed: () => void;
   soundDrawerOpen: boolean;
   onToggleSoundDrawer: () => void;
+  replay?: MidiReplayControls;
+  stumbles?: StumbleSummary;
 }
 
 export function PianoDock({
@@ -68,6 +72,8 @@ export function PianoDock({
   onToggleCollapsed,
   soundDrawerOpen,
   onToggleSoundDrawer,
+  replay,
+  stumbles,
 }: PianoDockProps) {
   const pressedNotes = Object.entries(midi.keyboard.pressedNotes)
     .map(([note, velocity]) => ({ note: Number(note), velocity }))
@@ -251,6 +257,40 @@ export function PianoDock({
             >
               SUS
             </span>
+
+            {midi.keyboard.sostenutoPedal && (
+              <span className="inline-flex items-center rounded-md border border-amber-400/40 bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-200">
+                SOST
+              </span>
+            )}
+
+            {midi.keyboard.softPedal && (
+              <span className="inline-flex items-center rounded-md border border-amber-400/40 bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-200">
+                UNA
+              </span>
+            )}
+
+            {midi.status === 'connected' && replay && (
+              <button
+                type="button"
+                onClick={() => (replay.isReplaying ? replay.stop() : replay.playLast(30_000))}
+                aria-label={replay.isReplaying ? 'Detener replay' : 'Escuchar últimos 30 s'}
+                className={cn(
+                  'hidden items-center rounded-md border px-1.5 py-0.5 text-[10px] font-medium transition-colors md:inline-flex',
+                  replay.isReplaying
+                    ? 'border-red-400/40 bg-red-500/15 text-red-200'
+                    : 'border-stone-700/80 bg-stone-900/80 text-stone-300 hover:border-amber-400/40 hover:text-amber-200'
+                )}
+              >
+                {replay.isReplaying ? 'Parar' : 'Replay 30s'}
+              </button>
+            )}
+
+            {midi.status === 'connected' && stumbles && stumbles.totalNotes > 0 && (
+              <span className="hidden items-center rounded-md border border-stone-800 bg-stone-900/70 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-stone-300 lg:inline-flex">
+                Téc {stumbles.errorRatePer100}/100
+              </span>
+            )}
 
             {lastEvaluation && (
               <span

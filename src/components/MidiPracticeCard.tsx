@@ -477,16 +477,28 @@ export function MidiPracticeCard({
                 )}
               </div>
 
-              <span
-                className={cn(
-                  'inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors',
-                  midi.keyboard.sustainPedal
-                    ? 'border-amber-400/40 bg-amber-400/15 text-amber-200'
-                    : 'border-stone-800 bg-stone-900/60 text-stone-500'
+              <div className="flex items-center gap-1.5">
+                <span
+                  className={cn(
+                    'inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors',
+                    midi.keyboard.sustainPedal
+                      ? 'border-amber-400/40 bg-amber-400/15 text-amber-200'
+                      : 'border-stone-800 bg-stone-900/60 text-stone-500'
+                  )}
+                >
+                  Sustain {midi.keyboard.sustainPedal ? 'ON' : 'OFF'}
+                </span>
+                {midi.keyboard.sostenutoPedal && (
+                  <span className="inline-flex items-center rounded-full border border-amber-400/40 bg-amber-400/15 px-2 py-0.5 text-[11px] font-medium text-amber-200">
+                    Sostenuto ON
+                  </span>
                 )}
-              >
-                Sustain {midi.keyboard.sustainPedal ? 'ON' : 'OFF'}
-              </span>
+                {midi.keyboard.softPedal && (
+                  <span className="inline-flex items-center rounded-full border border-amber-400/40 bg-amber-400/15 px-2 py-0.5 text-[11px] font-medium text-amber-200">
+                    Una corda ON
+                  </span>
+                )}
+              </div>
             </div>
 
             <MidiRhythmPanel
