@@ -4,6 +4,7 @@ import { Switch, SwitchThumb } from '@ui-sdk/react/switch';
 import { Toggle, ToggleGroup } from '@ui-sdk/react/toggle';
 import { AlertTriangle, Music2, PanelBottom, Piano, Plug, PlugZap, RotateCcw, Sliders } from 'lucide-react';
 import { CardSurface } from '@/components/CardSurface';
+import { MidiConnectionHelpPopover } from '@/components/MidiConnectionHelpPopover';
 import { MidiRhythmPanel } from '@/components/MidiRhythmPanel';
 import { PianoKeyboard } from '@/components/PianoKeyboard';
 import { ScoreStaffPanel } from '@/components/ScoreStaffPanel';
@@ -45,6 +46,8 @@ interface MidiPracticeCardProps {
 
 type MidiCardView = 'keyboard' | 'score' | 'both';
 const MIDI_CARD_VIEW_STORAGE_KEY = 'metronomo:midi-card-view:v1';
+const BLE_INACTIVITY_WARNING_MS = 3 * 60 * 1000;
+const BLE_INACTIVITY_CHECK_INTERVAL_MS = 15 * 1000;
 
 function readStoredMidiCardView(): MidiCardView {
   try {
@@ -92,6 +95,31 @@ export function MidiPracticeCard({
 
   const [chord, setChord] = useState<DetectedChord | null>(null);
   const [cardView, setCardView] = useState<MidiCardView>(readStoredMidiCardView);
+  const [isBleInactive, setIsBleInactive] = useState(false);
+
+  const isBleConnected = Boolean(
+    midi.status === 'connected' && (midi.isBluetoothPort || midi.isBleLattice)
+  );
+  const lastMessageAtMs = midi.lastMessageAtMs ?? null;
+
+  useEffect(() => {
+    if (!isBleConnected || !isMetronomePlaying) {
+      setIsBleInactive(false);
+      return;
+    }
+
+    const referenceMs = lastMessageAtMs ?? Date.now();
+    const checkInactivity = () => {
+      setIsBleInactive(Date.now() - referenceMs >= BLE_INACTIVITY_WARNING_MS);
+    };
+
+    checkInactivity();
+    const interval = window.setInterval(
+      checkInactivity,
+      BLE_INACTIVITY_CHECK_INTERVAL_MS
+    );
+    return () => window.clearInterval(interval);
+  }, [isBleConnected, isMetronomePlaying, lastMessageAtMs]);
 
   const handleChangeCardView = (next: MidiCardView) => {
     setCardView(next);
@@ -249,7 +277,42 @@ export function MidiPracticeCard({
                   </Button>
                 </>
               )}
+              <MidiConnectionHelpPopover />
             </div>
+
+            {midi.status === 'connected' && isBleConnected && !isBleInactive && (
+              <p
+                data-testid="midi-ble-lattice-badge"
+                className="text-[11px] text-amber-300/80"
+              >
+                BLE · rejilla 5 ms — usa USB-B <span className="font-mono">COMPUTER</span> para máxima precisión.
+              </p>
+            )}
+
+            {isBleInactive && (
+              <div
+                role="status"
+                data-testid="midi-ble-inactive-warning"
+                className="flex items-start justify-between gap-2.5 rounded-2xl border border-amber-400/30 bg-amber-400/10 px-3.5 py-2.5 text-xs text-amber-200"
+              >
+                <div className="flex items-start gap-2">
+                  <AlertTriangle
+                    className="mt-0.5 h-4 w-4 shrink-0 text-amber-300"
+                    aria-hidden="true"
+                  />
+                  <p>
+                    Sin actividad MIDI por Bluetooth en más de 3 min. Comprueba si el
+                    FP-30X entró en Auto-Off (30 min).
+                  </p>
+                </div>
+                <Button
+                  onClick={midi.panic}
+                  className="shrink-0 rounded-lg border border-amber-300/35 bg-amber-400/15 px-2 py-1 text-[11px] font-medium text-amber-100 transition-colors hover:bg-amber-400/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+                >
+                  Limpiar
+                </Button>
+              </div>
+            )}
 
             {midi.errorMessage && (
               <p role="alert" className="text-xs text-red-300">
@@ -347,6 +410,7 @@ export function MidiPracticeCard({
                   <ScoreStaffPanel
                     pressedNotes={midi.keyboard.pressedNotes}
                     sustainedNotes={midi.keyboard.sustainedNotes}
+                    bleLattice={isBleConnected}
                     compact
                   />
                 </div>

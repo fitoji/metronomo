@@ -27,12 +27,30 @@ describe('parseMidiMessage', () => {
     });
   });
 
-  test('parses explicit Note Off (0x80)', () => {
+  test('parses explicit Note Off (0x80) with release velocity', () => {
     expect(parseMidiMessage(new Uint8Array([0x81, 67, 40]), 300)).toEqual({
       type: 'noteoff',
       channel: 1,
       note: 67,
+      velocity: 40,
       timestamp: 300,
+    });
+  });
+
+  test('parses sostenuto (CC 66) and soft pedal (CC 67)', () => {
+    expect(parseMidiMessage(new Uint8Array([0xb0, 66, 127]), 30)).toEqual({
+      type: 'sostenuto',
+      channel: 0,
+      pressed: true,
+      value: 127,
+      timestamp: 30,
+    });
+    expect(parseMidiMessage(new Uint8Array([0xb0, 67, 0]), 31)).toEqual({
+      type: 'softpedal',
+      channel: 0,
+      pressed: false,
+      value: 0,
+      timestamp: 31,
     });
   });
 
@@ -138,6 +156,19 @@ describe('applyMidiEvent', () => {
       timestamp: 40,
     });
     expect(state.sustainPedal).toBe(false);
+    expect(state.sustainedNotes).toEqual([]);
+  });
+
+  test('tracks sostenuto pedal holding only notes pressed when engaged', () => {
+    let state = createEmptyMidiKeyboardState();
+    state = applyMidiEvent(state, { type: 'noteon', channel: 0, note: 48, velocity: 80, timestamp: 1 });
+    state = applyMidiEvent(state, { type: 'sostenuto', channel: 0, pressed: true, value: 127, timestamp: 2 });
+    state = applyMidiEvent(state, { type: 'noteon', channel: 0, note: 60, velocity: 80, timestamp: 3 });
+    state = applyMidiEvent(state, { type: 'noteoff', channel: 0, note: 48, timestamp: 4 });
+    state = applyMidiEvent(state, { type: 'noteoff', channel: 0, note: 60, timestamp: 5 });
+    expect(state.sustainedNotes).toEqual([48]);
+
+    state = applyMidiEvent(state, { type: 'sostenuto', channel: 0, pressed: false, value: 0, timestamp: 6 });
     expect(state.sustainedNotes).toEqual([]);
   });
 });

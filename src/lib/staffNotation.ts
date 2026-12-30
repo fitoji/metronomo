@@ -2,12 +2,36 @@ import type { AccidentalPreference } from '@/lib/chords';
 
 export type ClefMode = 'grand' | 'treble' | 'bass';
 export type StaffClef = 'treble' | 'bass';
+export type HandSplitMode = 'C4' | 'E4' | 'auto';
 export type OctaveShiftLabel = '22ma' | '15ma' | '8va' | '8vb' | '15mb' | '22mb' | null;
+
+export const KEY_SIGNATURES = [
+  'none',
+  'C',
+  'G',
+  'D',
+  'A',
+  'E',
+  'B',
+  'F',
+  'Bb',
+  'Eb',
+  'Ab',
+  'Db',
+] as const;
+export type KeySignatureId = (typeof KEY_SIGNATURES)[number];
+
+export const HAND_SPLIT_MIDI: Record<'C4' | 'E4', number> = {
+  C4: 60,
+  E4: 64,
+};
 
 export const SCORE_ACCIDENTALS_STORAGE_KEY = 'metronomo:score-accidentals:v1';
 export const SCORE_CLEF_MODE_STORAGE_KEY = 'metronomo:score-clef-mode:v1';
 export const SCORE_SHOW_LABELS_STORAGE_KEY = 'metronomo:score-show-labels:v1';
 export const SCORE_KEEP_IN_STAFF_STORAGE_KEY = 'metronomo:score-keep-in-staff:v1';
+export const SCORE_HAND_SPLIT_STORAGE_KEY = 'metronomo:score-hand-split:v1';
+export const SCORE_KEY_SIGNATURE_STORAGE_KEY = 'metronomo:score-key-signature:v1';
 
 // Comfortable un-shifted visual range: A1 (MIDI 33) .. E6 (MIDI 88)
 export const STAFF_COMFORT_MIN_MIDI = 33; // A1
@@ -59,6 +83,82 @@ const FLAT_MAP: readonly { letter: number; acc: '' | 'flat' }[] = [
 ];
 
 const LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'] as const;
+
+// Number of sharps (>0) or flats (<0) per key signature (adapted from fp30x-studio viz/staff.py).
+const KEY_SIGNATURE_FIFTHS: Record<Exclude<KeySignatureId, 'none'>, number> = {
+  C: 0,
+  G: 1,
+  D: 2,
+  A: 3,
+  E: 4,
+  B: 5,
+  F: -1,
+  Bb: -2,
+  Eb: -3,
+  Ab: -4,
+  Db: -5,
+};
+
+const SHARP_ORDER_LETTERS = [3, 0, 4, 1, 5, 2, 6] as const; // F C G D A E B
+const FLAT_ORDER_LETTERS = [6, 2, 5, 1, 4, 0, 3] as const; // B E A D G C F
+const NATURAL_PC_BY_LETTER = [0, 2, 4, 5, 7, 9, 11] as const;
+
+function buildKeySignatureSpelling(
+  keySignature: Exclude<KeySignatureId, 'none'>
+): Record<number, { letter: number; printedAcc: '' | 'sharp' | 'flat' | 'natural' }> {
+  const fifths = KEY_SIGNATURE_FIFTHS[keySignature];
+  const baseMap = fifths < 0 ? FLAT_MAP : SHARP_MAP;
+  const letterAlteration = [0, 0, 0, 0, 0, 0, 0];
+
+  if (fifths > 0) {
+    for (let i = 0; i < fifths; i += 1) {
+      letterAlteration[SHARP_ORDER_LETTERS[i]] = 1;
+    }
+  } else if (fifths < 0) {
+    for (let i = 0; i < -fifths; i += 1) {
+      letterAlteration[FLAT_ORDER_LETTERS[i]] = -1;
+    }
+  }
+
+  const map: Record<number, { letter: number; printedAcc: '' | 'sharp' | 'flat' | 'natural' }> = {};
+  for (let pc = 0; pc < 12; pc += 1) {
+    // Prefer an exact pitch-class match from the key signature itself (prints nothing)
+    let matchedInKey = -1;
+    for (let letter = 0; letter < 7; letter += 1) {
+      const keyPc = (NATURAL_PC_BY_LETTER[letter] + letterAlteration[letter] + 12) % 12;
+      if (keyPc === pc) {
+        matchedInKey = letter;
+        break;
+      }
+    }
+
+    if (matchedInKey !== -1) {
+      map[pc] = { letter: matchedInKey, printedAcc: '' };
+      continue;
+    }
+
+    const fallback = baseMap[pc];
+    const printedAcc: '' | 'sharp' | 'flat' | 'natural' =
+      fallback.acc === '' ? 'natural' : fallback.acc;
+    map[pc] = { letter: fallback.letter, printedAcc };
+  }
+
+  return map;
+}
+
+const KEY_SPELLING_CACHE = new Map<
+  Exclude<KeySignatureId, 'none'>,
+  Record<number, { letter: number; printedAcc: '' | 'sharp' | 'flat' | 'natural' }>
+>();
+
+function getKeySpelling(keySignature: Exclude<KeySignatureId, 'none'>) {
+  let cached = KEY_SPELLING_CACHE.get(keySignature);
+  if (!cached) {
+    cached = buildKeySignatureSpelling(keySignature);
+    KEY_SPELLING_CACHE.set(keySignature, cached);
+  }
+  return cached;
+}
 
 export interface StaffPosition {
   letter: (typeof LETTERS)[number];
@@ -140,11 +240,33 @@ export function foldMidiIntoComfortRange(
 
 export function midiToStaffPosition(
   midi: number,
-  preference: AccidentalPreference = 'sharp'
+  preference: AccidentalPreference = 'sharp',
+  keySignature: KeySignatureId = 'none'
 ): StaffPosition {
   const clamped = Math.max(0, Math.min(127, Math.round(midi)));
   const pc = clamped % 12;
   const octave = Math.floor(clamped / 12) - 1;
+
+  if (keySignature !== 'none') {
+    const entry = getKeySpelling(keySignature)[pc];
+    const letter = LETTERS[entry.letter];
+    const accidentalSymbol =
+      entry.printedAcc === 'sharp'
+        ? '♯'
+        : entry.printedAcc === 'flat'
+          ? '♭'
+          : entry.printedAcc === 'natural'
+            ? '♮'
+            : '';
+    return {
+      letter,
+      accidental: entry.printedAcc,
+      octave,
+      diatonicStep: octave * 7 + entry.letter,
+      noteName: `${letter}${accidentalSymbol}${octave}`,
+    };
+  }
+
   const entry = preference === 'flat' ? FLAT_MAP[pc] : SHARP_MAP[pc];
   const letter = LETTERS[entry.letter];
   const accidentalSymbol = entry.acc === 'sharp' ? '♯' : entry.acc === 'flat' ? '♭' : '';
@@ -158,10 +280,39 @@ export function midiToStaffPosition(
   };
 }
 
-export function assignClef(midi: number, clefMode: ClefMode): StaffClef {
+function median(values: readonly number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 0
+    ? (sorted[mid - 1] + sorted[mid]) / 2
+    : sorted[mid];
+}
+
+export function resolveHandSplitMidi(
+  mode: HandSplitMode,
+  notes: readonly StaffNoteInput[] = [],
+  fallbackMidi = HAND_SPLIT_MIDI.E4
+): number {
+  if (mode === 'C4') return HAND_SPLIT_MIDI.C4;
+  if (mode === 'E4') return HAND_SPLIT_MIDI.E4;
+  if (notes.length < 2) return fallbackMidi;
+
+  const left = notes.filter((n) => n.midi < fallbackMidi).map((n) => n.midi);
+  const right = notes.filter((n) => n.midi >= fallbackMidi).map((n) => n.midi);
+  if (left.length === 0 || right.length === 0) return fallbackMidi;
+
+  const midpoint = Math.round((median(left) + median(right)) / 2);
+  return Math.max(54, Math.min(72, midpoint));
+}
+
+export function assignClef(
+  midi: number,
+  clefMode: ClefMode,
+  splitMidi = HAND_SPLIT_MIDI.C4
+): StaffClef {
   if (clefMode === 'treble') return 'treble';
   if (clefMode === 'bass') return 'bass';
-  return midi >= 60 ? 'treble' : 'bass';
+  return midi >= splitMidi ? 'treble' : 'bass';
 }
 
 export function getLedgerLines(diatonicStep: number, clef: StaffClef): number[] {
@@ -186,17 +337,18 @@ function layoutClefGroup(
   items: StaffNoteInput[],
   clef: StaffClef,
   preference: AccidentalPreference,
-  keepInStaff: boolean
+  keepInStaff: boolean,
+  keySignature: KeySignatureId = 'none'
 ): LaidOutStaffNote[] {
   const prepared: LaidOutStaffNote[] = items
     .map((item) => {
-      const position = midiToStaffPosition(item.midi, preference);
+      const position = midiToStaffPosition(item.midi, preference, keySignature);
       const { displayMidi, octaveShiftLabel } = foldMidiIntoComfortRange(
         item.midi,
         clef,
         keepInStaff
       );
-      const displayPos = midiToStaffPosition(displayMidi, preference);
+      const displayPos = midiToStaffPosition(displayMidi, preference, keySignature);
       return {
         ...item,
         clef,
@@ -267,13 +419,16 @@ export function layoutStaffNotes(
   notes: readonly StaffNoteInput[],
   clefMode: ClefMode,
   preference: AccidentalPreference,
-  keepInStaff = false
+  keepInStaff = false,
+  handSplitMode: HandSplitMode = 'C4',
+  keySignature: KeySignatureId = 'none'
 ): { treble: LaidOutStaffNote[]; bass: LaidOutStaffNote[] } {
   const trebleItems: StaffNoteInput[] = [];
   const bassItems: StaffNoteInput[] = [];
+  const splitMidi = resolveHandSplitMidi(handSplitMode, notes);
 
   for (const note of notes) {
-    if (assignClef(note.midi, clefMode) === 'treble') {
+    if (assignClef(note.midi, clefMode, splitMidi) === 'treble') {
       trebleItems.push(note);
     } else {
       bassItems.push(note);
@@ -281,8 +436,8 @@ export function layoutStaffNotes(
   }
 
   return {
-    treble: layoutClefGroup(trebleItems, 'treble', preference, keepInStaff),
-    bass: layoutClefGroup(bassItems, 'bass', preference, keepInStaff),
+    treble: layoutClefGroup(trebleItems, 'treble', preference, keepInStaff, keySignature),
+    bass: layoutClefGroup(bassItems, 'bass', preference, keepInStaff, keySignature),
   };
 }
 
@@ -347,6 +502,43 @@ export function readStoredKeepInStaff(): boolean {
 export function writeStoredKeepInStaff(enabled: boolean): void {
   try {
     window.localStorage.setItem(SCORE_KEEP_IN_STAFF_STORAGE_KEY, enabled ? '1' : '0');
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+export function readStoredHandSplitMode(): HandSplitMode {
+  try {
+    const raw = window.localStorage.getItem(SCORE_HAND_SPLIT_STORAGE_KEY);
+    return raw === 'E4' || raw === 'auto' ? raw : 'C4';
+  } catch {
+    return 'C4';
+  }
+}
+
+export function writeStoredHandSplitMode(mode: HandSplitMode): void {
+  try {
+    window.localStorage.setItem(SCORE_HAND_SPLIT_STORAGE_KEY, mode);
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+export function readStoredKeySignature(): KeySignatureId {
+  try {
+    const raw = window.localStorage.getItem(SCORE_KEY_SIGNATURE_STORAGE_KEY);
+    if (raw && (KEY_SIGNATURES as readonly string[]).includes(raw)) {
+      return raw as KeySignatureId;
+    }
+    return 'none';
+  } catch {
+    return 'none';
+  }
+}
+
+export function writeStoredKeySignature(keySignature: KeySignatureId): void {
+  try {
+    window.localStorage.setItem(SCORE_KEY_SIGNATURE_STORAGE_KEY, keySignature);
   } catch {
     // Ignore storage errors.
   }

@@ -9,6 +9,8 @@ export interface RepertoirePreset {
   done: boolean;
   midiToneId?: string;
   midiSoundPresetId?: string;
+  keySignature?: string;
+  handSplit?: 'C4' | 'E4' | 'auto';
 }
 
 export interface RepertoireList {
@@ -53,6 +55,10 @@ function parsePreset(item: unknown): RepertoirePreset | null {
     ...(typeof r.midiToneId === 'string' ? { midiToneId: r.midiToneId } : {}),
     ...(typeof r.midiSoundPresetId === 'string'
       ? { midiSoundPresetId: r.midiSoundPresetId }
+      : {}),
+    ...(typeof r.keySignature === 'string' ? { keySignature: r.keySignature } : {}),
+    ...(r.handSplit === 'C4' || r.handSplit === 'E4' || r.handSplit === 'auto'
+      ? { handSplit: r.handSplit }
       : {}),
   };
 }

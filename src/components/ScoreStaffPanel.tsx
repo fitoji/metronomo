@@ -10,29 +10,38 @@ import {
   type DetectedChord,
 } from '@/lib/chords';
 import {
+  KEY_SIGNATURES,
   layoutStaffNotes,
   midiToStaffPosition,
   readStoredAccidentalPreference,
   readStoredClefMode,
+  readStoredHandSplitMode,
   readStoredKeepInStaff,
+  readStoredKeySignature,
   readStoredShowNoteLabels,
   writeStoredAccidentalPreference,
   writeStoredClefMode,
+  writeStoredHandSplitMode,
   writeStoredKeepInStaff,
+  writeStoredKeySignature,
   writeStoredShowNoteLabels,
   type ClefMode,
+  type HandSplitMode,
+  type KeySignatureId,
   type StaffNoteInput,
 } from '@/lib/staffNotation';
 import { cn } from '@/lib/utils';
 
 const MAX_CHORD_HISTORY = 6;
 const CHORD_DISPLAY_DEBOUNCE_MS = 40;
+const CHORD_DISPLAY_DEBOUNCE_BLE_MS = 50;
 const CHORD_HISTORY_STABILITY_MS = 180;
 
 export interface ScoreStaffPanelProps {
   pressedNotes: Record<number, number>;
   sustainedNotes: number[];
   compact?: boolean;
+  bleLattice?: boolean;
   className?: string;
 }
 
@@ -40,6 +49,7 @@ export function ScoreStaffPanel({
   pressedNotes,
   sustainedNotes,
   compact = false,
+  bleLattice = false,
   className,
 }: ScoreStaffPanelProps) {
   const [accidental, setAccidental] = useState<AccidentalPreference>(
@@ -48,8 +58,24 @@ export function ScoreStaffPanel({
   const [clefMode, setClefMode] = useState<ClefMode>(readStoredClefMode);
   const [showLabels, setShowLabels] = useState<boolean>(readStoredShowNoteLabels);
   const [keepInStaff, setKeepInStaff] = useState<boolean>(readStoredKeepInStaff);
+  const [handSplitMode, setHandSplitMode] = useState<HandSplitMode>(
+    readStoredHandSplitMode
+  );
+  const [keySignature, setKeySignature] = useState<KeySignatureId>(
+    readStoredKeySignature
+  );
   const [activeChord, setActiveChord] = useState<DetectedChord | null>(null);
   const [chordHistory, setChordHistory] = useState<string[]>([]);
+
+  const handleChangeHandSplit = (next: HandSplitMode) => {
+    setHandSplitMode(next);
+    writeStoredHandSplitMode(next);
+  };
+
+  const handleChangeKeySignature = (next: KeySignatureId) => {
+    setKeySignature(next);
+    writeStoredKeySignature(next);
+  };
 
   const handleToggleKeepInStaff = (next: boolean) => {
     setKeepInStaff(next);
@@ -109,13 +135,17 @@ export function ScoreStaffPanel({
     [pressedMidis, sustainedOnly, accidental]
   );
 
+  const chordDebounceMs = bleLattice
+    ? CHORD_DISPLAY_DEBOUNCE_BLE_MS
+    : CHORD_DISPLAY_DEBOUNCE_MS;
+
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setActiveChord(detectActiveChord(pressedMidis, sustainedOnly, accidental));
-    }, CHORD_DISPLAY_DEBOUNCE_MS);
+    }, chordDebounceMs);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [soundingKey]);
+  }, [soundingKey, chordDebounceMs]);
 
   const activeSymbol = activeChord?.symbol ?? null;
   useEffect(() => {
@@ -130,8 +160,16 @@ export function ScoreStaffPanel({
   }, [activeSymbol]);
 
   const layout = useMemo(
-    () => layoutStaffNotes(staffInputs, clefMode, accidental, keepInStaff),
-    [staffInputs, clefMode, accidental, keepInStaff]
+    () =>
+      layoutStaffNotes(
+        staffInputs,
+        clefMode,
+        accidental,
+        keepInStaff,
+        handSplitMode,
+        keySignature
+      ),
+    [staffInputs, clefMode, accidental, keepInStaff, handSplitMode, keySignature]
   );
 
   const noteLabels = useMemo(
@@ -266,6 +304,55 @@ export function ScoreStaffPanel({
                 Fa
               </Toggle>
             </ToggleGroup>
+
+            <ToggleGroup
+              value={[handSplitMode]}
+              onValueChange={(vals) => {
+                const next = vals[0];
+                if (next === 'C4' || next === 'E4' || next === 'auto') {
+                  handleChangeHandSplit(next);
+                }
+              }}
+              deselectable={false}
+              aria-label="Punto de corte entre manos"
+              className="inline-flex items-center rounded-lg border border-stone-800 bg-stone-950/75 p-0.5"
+            >
+              <Toggle
+                value="C4"
+                aria-label="Cortar en C4"
+                className="rounded-md px-1.5 py-0.5 text-[11px] font-medium text-stone-400 transition-colors hover:text-stone-200 data-[pressed]:bg-amber-400/20 data-[pressed]:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+              >
+                C4
+              </Toggle>
+              <Toggle
+                value="E4"
+                aria-label="Cortar en E4"
+                title="Recomendado para piano/ragtime (FP-30X Studio)"
+                className="rounded-md px-1.5 py-0.5 text-[11px] font-medium text-stone-400 transition-colors hover:text-stone-200 data-[pressed]:bg-amber-400/20 data-[pressed]:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+              >
+                E4
+              </Toggle>
+              <Toggle
+                value="auto"
+                aria-label="Corte automático de manos"
+                className="rounded-md px-1.5 py-0.5 text-[11px] font-medium text-stone-400 transition-colors hover:text-stone-200 data-[pressed]:bg-amber-400/20 data-[pressed]:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+              >
+                Auto
+              </Toggle>
+            </ToggleGroup>
+
+            <select
+              aria-label="Armadura de tonalidad"
+              value={keySignature}
+              onChange={(e) => handleChangeKeySignature(e.target.value as KeySignatureId)}
+              className="h-6 rounded-lg border border-stone-800 bg-stone-950/75 px-1.5 text-[11px] text-stone-300 focus:border-amber-400/50 focus:outline-none"
+            >
+              {KEY_SIGNATURES.map((sig) => (
+                <option key={sig} value={sig}>
+                  {sig === 'none' ? 'Sin arm.' : sig}
+                </option>
+              ))}
+            </select>
 
             <label className="inline-flex cursor-pointer select-none items-center gap-1.5 pl-1 text-[11px] text-stone-400">
               <span>En rango</span>

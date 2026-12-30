@@ -9,8 +9,6 @@ import {
 import {
   buildBankSelectAndProgramChange,
   buildControlChange,
-  buildNoteOff,
-  buildNoteOn,
   buildResetAllControllers,
   buildRpnFrames,
 } from '@/lib/midiOut';
@@ -18,6 +16,13 @@ import {
   findMatchingRolandTone,
   ROLAND_FP30X_DEFAULT_OUTPUT_CHANNEL,
 } from '@/lib/rolandFp30x';
+import {
+  createTimingLatticeTracker,
+  recordTimingLatticeSample,
+  resetTimingLatticeTracker,
+} from '@/lib/midiTransport';
+import { createMidiAdapter } from '@/platform';
+import type { MidiPortDescriptor, MidiPortsSnapshot } from '@/platform/types';
 
 export type MidiConnectionStatus =
   | 'unsupported'
@@ -27,12 +32,7 @@ export type MidiConnectionStatus =
   | 'denied'
   | 'error';
 
-export interface MidiInputDeviceInfo {
-  id: string;
-  name: string;
-  manufacturer: string;
-  state: MIDIPortDeviceState;
-}
+export type MidiInputDeviceInfo = MidiPortDescriptor;
 
 export interface UseMidiInputOptions {
   onMidiEvent?: (event: MidiEvent) => void;
@@ -48,6 +48,12 @@ export interface UseMidiInputResult {
   selectedOutputId: string | null;
   keyboard: MidiKeyboardState;
   activeToneId: string | null;
+  /** Wall-clock timestamp (`Date.now()`) of the latest received MIDI message. */
+  lastMessageAtMs?: number | null;
+  /** True when the currently selected MIDI input appears to be Bluetooth MIDI. */
+  isBluetoothPort?: boolean;
+  /** True when empirical inter-packet timing shows a >=99% 5 ms BLE lattice. */
+  isBleLattice?: boolean;
   connect: () => Promise<boolean | void>;
   disconnect: () => void;
   selectInput: (id: string) => void;
@@ -75,32 +81,15 @@ function isVirtualLoopbackPort(name: string): boolean {
   return /\b(iac|midi through|loopbe|loopmidi|virtual)\b/i.test(name);
 }
 
-function checkMidiSupported(): boolean {
-  return (
-    typeof navigator !== 'undefined' &&
-    typeof navigator.requestMIDIAccess === 'function'
-  );
-}
-
-function extractPortDevices(
-  ports: { forEach: (cb: (port: MIDIPort) => void) => void } | undefined
-): MidiInputDeviceInfo[] {
-  const list: MidiInputDeviceInfo[] = [];
-  ports?.forEach((port) => {
-    list.push({
-      id: port.id,
-      name: port.name || 'Dispositivo MIDI',
-      manufacturer: port.manufacturer || '',
-      state: port.state,
-    });
-  });
-  return list;
+export function isBluetoothMidiPortName(name: string): boolean {
+  return /\b(bluetooth|ble)\b/i.test(name);
 }
 
 export function useMidiInput(
   options: UseMidiInputOptions = {}
 ): UseMidiInputResult {
-  const isSupported = checkMidiSupported();
+  const adapterRef = useRef(createMidiAdapter());
+  const isSupported = adapterRef.current.isSupported();
   const [status, setStatus] = useState<MidiConnectionStatus>(
     isSupported ? 'idle' : 'unsupported'
   );
@@ -113,10 +102,11 @@ export function useMidiInput(
   const [keyboard, setKeyboard] = useState<MidiKeyboardState>(
     createEmptyMidiKeyboardState
   );
+  const [lastMessageAtMs, setLastMessageAtMs] = useState<number | null>(null);
+  const [isBleLattice, setIsBleLattice] = useState(false);
 
-  const accessRef = useRef<MIDIAccess | null>(null);
-  const activePortRef = useRef<MIDIInput | null>(null);
   const incomingBankRef = useRef<{ msb: number; lsb: number }>({ msb: 0, lsb: 0 });
+  const latticeTrackerRef = useRef(createTimingLatticeTracker());
   const onMidiEventRef = useRef(options.onMidiEvent);
   const selectedInputIdRef = useRef(selectedInputId);
   const selectedOutputIdRef = useRef(selectedOutputId);
@@ -127,16 +117,9 @@ export function useMidiInput(
     selectedOutputIdRef.current = selectedOutputId;
   });
 
-  const detachActivePort = useCallback(() => {
-    if (activePortRef.current) {
-      activePortRef.current.onmidimessage = null;
-      activePortRef.current = null;
-    }
-  }, []);
-
-  const syncPortsFromAccess = useCallback((access: MIDIAccess) => {
-    const nextInputs = extractPortDevices(access.inputs);
-    const nextOutputs = extractPortDevices(access.outputs);
+  const syncPorts = useCallback((snapshot: MidiPortsSnapshot) => {
+    const nextInputs = snapshot.inputs;
+    const nextOutputs = snapshot.outputs;
     setInputs(nextInputs);
     setOutputs(nextOutputs);
 
@@ -153,6 +136,7 @@ export function useMidiInput(
         hardwareConnected?.id ?? anyConnected?.id ?? nextInputs[0]?.id ?? null;
     }
     setSelectedInputId(resolvedInputId);
+    void adapterRef.current.selectInput(resolvedInputId);
 
     const currentOutputId = selectedOutputIdRef.current;
     let resolvedOutputId: string | null;
@@ -175,222 +159,17 @@ export function useMidiInput(
       }
     }
     setSelectedOutputId(resolvedOutputId);
-  }, []);
-
-  const connect = useCallback(async (): Promise<boolean> => {
-    if (!checkMidiSupported()) {
-      setStatus('unsupported');
-      setErrorMessage('Este navegador no soporta Web MIDI API.');
-      return false;
-    }
-
-    setStatus('connecting');
-    setErrorMessage(null);
-
-    try {
-      const access = await navigator.requestMIDIAccess({ sysex: false });
-      accessRef.current = access;
-      access.onstatechange = () => {
-        syncPortsFromAccess(access);
-      };
-      syncPortsFromAccess(access);
-      setStatus('connected');
-      const foundInputs = extractPortDevices(access.inputs);
-      return foundInputs.some((d) => d.state === 'connected');
-    } catch (error) {
-      const isDenied =
-        error instanceof DOMException &&
-        (error.name === 'SecurityError' || error.name === 'NotAllowedError');
-      setStatus(isDenied ? 'denied' : 'error');
-      setErrorMessage(
-        isDenied
-          ? 'Permiso MIDI denegado. Habilita el acceso MIDI en tu navegador.'
-          : 'No se pudo acceder a los dispositivos MIDI.'
-      );
-      return false;
-    }
-  }, [syncPortsFromAccess]);
-
-  const disconnect = useCallback(() => {
-    detachActivePort();
-    if (accessRef.current) {
-      accessRef.current.onstatechange = null;
-      accessRef.current = null;
-    }
-    setInputs([]);
-    setOutputs([]);
-    setSelectedInputId(null);
-    setSelectedOutputId(null);
-    setActiveToneId(null);
-    setKeyboard(createEmptyMidiKeyboardState());
-    setErrorMessage(null);
-    setStatus(checkMidiSupported() ? 'idle' : 'unsupported');
-  }, [detachActivePort]);
-
-  const selectInput = useCallback(
-    (id: string) => {
-      setSelectedInputId(id);
-      setKeyboard(createEmptyMidiKeyboardState());
-      const inputDevice = inputs.find((d) => d.id === id);
-      if (inputDevice) {
-        const matchingOut = outputs.find(
-          (o) => o.name === inputDevice.name && o.state === 'connected'
-        );
-        if (matchingOut) {
-          setSelectedOutputId(matchingOut.id);
-        }
-      }
-    },
-    [inputs, outputs]
-  );
-
-  const selectOutput = useCallback((id: string) => {
-    setSelectedOutputId(id);
-  }, []);
-
-  const sendTone = useCallback(
-    (
-      msb: number,
-      lsb: number,
-      pc: number,
-      channel1Based = ROLAND_FP30X_DEFAULT_OUTPUT_CHANNEL
-    ): boolean => {
-      const access = accessRef.current;
-      if (!access || status !== 'connected' || !selectedOutputId) return false;
-      const port = access.outputs?.get(selectedOutputId);
-      if (!port) return false;
-      try {
-        const frames = buildBankSelectAndProgramChange(channel1Based, msb, lsb, pc);
-        for (const frame of frames) {
-          port.send(frame);
-        }
-        const matched = findMatchingRolandTone(lsb, pc, msb);
-        setActiveToneId(matched ? matched.id : null);
-        return true;
-      } catch {
-        return false;
-      }
-    },
-    [selectedOutputId, status]
-  );
-
-  const sendControlChange = useCallback(
-    (
-      cc: number,
-      value: number,
-      channel1Based = ROLAND_FP30X_DEFAULT_OUTPUT_CHANNEL
-    ): boolean => {
-      const access = accessRef.current;
-      if (!access || status !== 'connected' || !selectedOutputId) return false;
-      const port = access.outputs?.get(selectedOutputId);
-      if (!port) return false;
-      try {
-        port.send(buildControlChange(channel1Based, cc, value));
-        return true;
-      } catch {
-        return false;
-      }
-    },
-    [selectedOutputId, status]
-  );
-
-  const sendRpn = useCallback(
-    (
-      rpnMsb: number,
-      rpnLsb: number,
-      dataMsb: number,
-      dataLsb?: number,
-      channel1Based = ROLAND_FP30X_DEFAULT_OUTPUT_CHANNEL
-    ): boolean => {
-      const access = accessRef.current;
-      if (!access || status !== 'connected' || !selectedOutputId) return false;
-      const port = access.outputs?.get(selectedOutputId);
-      if (!port) return false;
-      try {
-        const frames = buildRpnFrames(channel1Based, rpnMsb, rpnLsb, dataMsb, dataLsb);
-        for (const frame of frames) {
-          port.send(frame);
-        }
-        return true;
-      } catch {
-        return false;
-      }
-    },
-    [selectedOutputId, status]
-  );
-
-  const resetControllers = useCallback(
-    (channel1Based = ROLAND_FP30X_DEFAULT_OUTPUT_CHANNEL): boolean => {
-      const access = accessRef.current;
-      if (!access || status !== 'connected' || !selectedOutputId) return false;
-      const port = access.outputs?.get(selectedOutputId);
-      if (!port) return false;
-      try {
-        port.send(buildResetAllControllers(channel1Based));
-        return true;
-      } catch {
-        return false;
-      }
-    },
-    [selectedOutputId, status]
-  );
-
-  const sendNotePing = useCallback(
-    (
-      note = 96,
-      velocity = 100,
-      durationMs = 85,
-      channel1Based = 1
-    ): boolean => {
-      const access = accessRef.current;
-      if (!access || status !== 'connected' || !selectedOutputId) return false;
-      const port = access.outputs?.get(selectedOutputId);
-      if (!port || port.state !== 'connected') return false;
-      const matchedOut = outputs.find((o) => o.id === selectedOutputId);
-      if (matchedOut && isVirtualLoopbackPort(matchedOut.name)) return false;
-      try {
-        port.send(buildNoteOn(channel1Based, note, velocity));
-        window.setTimeout(() => {
-          try {
-            port.send(buildNoteOff(channel1Based, note));
-          } catch {
-            // Port closed before noteoff.
-          }
-        }, Math.max(25, durationMs));
-        return true;
-      } catch {
-        return false;
-      }
-    },
-    [outputs, selectedOutputId, status]
-  );
-
-  const panic = useCallback(() => {
-    setKeyboard(createEmptyMidiKeyboardState());
+    void adapterRef.current.selectOutput(resolvedOutputId);
   }, []);
 
   useEffect(() => {
-    detachActivePort();
-    const access = accessRef.current;
-    if (!access || status !== 'connected' || !selectedInputId) {
-      return;
-    }
-
-    const port = access.inputs.get(selectedInputId);
-    if (!port) return;
-
-    activePortRef.current = port;
-    port.onmidimessage = (message: MIDIMessageEvent) => {
-      const now = performance.now();
-      const rawTimestamp = message.timeStamp;
-      const safeTimestamp =
-        typeof rawTimestamp === 'number' &&
-        Number.isFinite(rawTimestamp) &&
-        rawTimestamp > 0 &&
-        Math.abs(rawTimestamp - now) < 1000
-          ? rawTimestamp
-          : now;
-      const parsed = parseMidiMessage(message.data, safeTimestamp);
+    const adapter = adapterRef.current;
+    const unsubPorts = adapter.onPortsChange((snapshot) => {
+      syncPorts(snapshot);
+    });
+    const unsubMsg = adapter.onMessage(({ data, perfTimestampMs }) => {
+      const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
+      const parsed = parseMidiMessage(bytes, perfTimestampMs);
       if (!parsed) return;
       if (parsed.type === 'bankselect') {
         if (parsed.bank === 'msb') incomingBankRef.current.msb = parsed.value;
@@ -404,26 +183,177 @@ export function useMidiInput(
         setActiveToneId(matched ? matched.id : null);
       }
       setKeyboard((prev) => applyMidiEvent(prev, parsed));
+      setLastMessageAtMs(Date.now());
+      const latticeDetected = recordTimingLatticeSample(
+        latticeTrackerRef.current,
+        perfTimestampMs
+      );
+      setIsBleLattice((prev) => (prev === latticeDetected ? prev : latticeDetected));
       onMidiEventRef.current?.(parsed);
-    };
-
+    });
     return () => {
-      if (activePortRef.current === port) {
-        port.onmidimessage = null;
-        activePortRef.current = null;
-      }
+      unsubPorts();
+      unsubMsg();
+      void adapter.disconnect();
     };
-  }, [detachActivePort, selectedInputId, status]);
+  }, [syncPorts]);
 
-  useEffect(() => {
-    return () => {
-      detachActivePort();
-      if (accessRef.current) {
-        accessRef.current.onstatechange = null;
-        accessRef.current = null;
+  const connect = useCallback(async (): Promise<boolean> => {
+    const adapter = adapterRef.current;
+    if (!adapter.isSupported()) {
+      setStatus('unsupported');
+      setErrorMessage('Este navegador no soporta Web MIDI API.');
+      return false;
+    }
+
+    setStatus('connecting');
+    setErrorMessage(null);
+
+    try {
+      const snapshot = await adapter.connect({ sysex: adapter.supportsSysEx() });
+      syncPorts(snapshot);
+      setStatus('connected');
+      return snapshot.inputs.some((d) => d.state === 'connected');
+    } catch (error) {
+      const isDenied =
+        error instanceof DOMException &&
+        (error.name === 'SecurityError' || error.name === 'NotAllowedError');
+      setStatus(isDenied ? 'denied' : 'error');
+      setErrorMessage(
+        isDenied
+          ? 'Permiso MIDI denegado. Habilita el acceso MIDI en tu navegador.'
+          : 'No se pudo acceder a los dispositivos MIDI.'
+      );
+      return false;
+    }
+  }, [syncPorts]);
+
+  const disconnect = useCallback(() => {
+    void adapterRef.current.disconnect();
+    setInputs([]);
+    setOutputs([]);
+    setSelectedInputId(null);
+    setSelectedOutputId(null);
+    setActiveToneId(null);
+    setKeyboard(createEmptyMidiKeyboardState());
+    setLastMessageAtMs(null);
+    resetTimingLatticeTracker(latticeTrackerRef.current);
+    setIsBleLattice(false);
+    setErrorMessage(null);
+    setStatus(adapterRef.current.isSupported() ? 'idle' : 'unsupported');
+  }, []);
+
+  const selectInput = useCallback(
+    (id: string) => {
+      setSelectedInputId(id);
+      void adapterRef.current.selectInput(id);
+      setKeyboard(createEmptyMidiKeyboardState());
+      setLastMessageAtMs(null);
+      resetTimingLatticeTracker(latticeTrackerRef.current);
+      setIsBleLattice(false);
+      const inputDevice = inputs.find((d) => d.id === id);
+      if (inputDevice) {
+        const matchingOut = outputs.find(
+          (o) => o.name === inputDevice.name && o.state === 'connected'
+        );
+        if (matchingOut) {
+          setSelectedOutputId(matchingOut.id);
+          void adapterRef.current.selectOutput(matchingOut.id);
+        }
       }
-    };
-  }, [detachActivePort]);
+    },
+    [inputs, outputs]
+  );
+
+  const selectOutput = useCallback((id: string) => {
+    setSelectedOutputId(id);
+    void adapterRef.current.selectOutput(id);
+  }, []);
+
+  const sendTone = useCallback(
+    (
+      msb: number,
+      lsb: number,
+      pc: number,
+      channel1Based = ROLAND_FP30X_DEFAULT_OUTPUT_CHANNEL
+    ): boolean => {
+      if (status !== 'connected' || !selectedOutputId) return false;
+      const frames = buildBankSelectAndProgramChange(channel1Based, msb, lsb, pc);
+      const sent = adapterRef.current.sendFrames(frames);
+      if (sent) {
+        const matched = findMatchingRolandTone(lsb, pc, msb);
+        setActiveToneId(matched ? matched.id : null);
+      }
+      return sent;
+    },
+    [selectedOutputId, status]
+  );
+
+  const sendControlChange = useCallback(
+    (
+      cc: number,
+      value: number,
+      channel1Based = ROLAND_FP30X_DEFAULT_OUTPUT_CHANNEL
+    ): boolean => {
+      if (status !== 'connected' || !selectedOutputId) return false;
+      return adapterRef.current.sendFrames([
+        buildControlChange(channel1Based, cc, value),
+      ]);
+    },
+    [selectedOutputId, status]
+  );
+
+  const sendRpn = useCallback(
+    (
+      rpnMsb: number,
+      rpnLsb: number,
+      dataMsb: number,
+      dataLsb?: number,
+      channel1Based = ROLAND_FP30X_DEFAULT_OUTPUT_CHANNEL
+    ): boolean => {
+      if (status !== 'connected' || !selectedOutputId) return false;
+      const frames = buildRpnFrames(channel1Based, rpnMsb, rpnLsb, dataMsb, dataLsb);
+      return adapterRef.current.sendFrames(frames);
+    },
+    [selectedOutputId, status]
+  );
+
+  const resetControllers = useCallback(
+    (channel1Based = ROLAND_FP30X_DEFAULT_OUTPUT_CHANNEL): boolean => {
+      if (status !== 'connected' || !selectedOutputId) return false;
+      return adapterRef.current.sendFrames([buildResetAllControllers(channel1Based)]);
+    },
+    [selectedOutputId, status]
+  );
+
+  const sendNotePing = useCallback(
+    (
+      note = 96,
+      velocity = 100,
+      durationMs = 85,
+      channel1Based = 1
+    ): boolean => {
+      if (status !== 'connected' || !selectedOutputId) return false;
+      const matchedOut = outputs.find((o) => o.id === selectedOutputId);
+      if (matchedOut && isVirtualLoopbackPort(matchedOut.name)) return false;
+      return adapterRef.current.sendNotePing({
+        note,
+        velocity,
+        durationMs,
+        channel1Based,
+      });
+    },
+    [outputs, selectedOutputId, status]
+  );
+
+  const panic = useCallback(() => {
+    setKeyboard(createEmptyMidiKeyboardState());
+  }, []);
+
+  const selectedInputName =
+    inputs.find((d) => d.id === selectedInputId)?.name ?? '';
+  const isBluetoothPort =
+    status === 'connected' && isBluetoothMidiPortName(selectedInputName);
 
   return {
     isSupported,
@@ -435,6 +365,9 @@ export function useMidiInput(
     selectedOutputId,
     keyboard,
     activeToneId,
+    lastMessageAtMs,
+    isBluetoothPort,
+    isBleLattice,
     connect,
     disconnect,
     selectInput,

@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { useMidiInput } from '@/hooks/useMidiInput';
+import { isBluetoothMidiPortName, useMidiInput } from '@/hooks/useMidiInput';
 
 class MockMidiInput {
   id: string;
@@ -163,5 +163,43 @@ describe('useMidiInput', () => {
       portIn.emit([0xc0, 0], 701);
     });
     expect(result.current.activeToneId).toBe('fp30x-concert-piano');
+  });
+
+  test('detects Bluetooth MIDI ports and tracks lastMessageAtMs', async () => {
+    expect(isBluetoothMidiPortName('FP-30X MIDI Bluetooth')).toBe(true);
+    expect(isBluetoothMidiPortName('Roland BLE MIDI')).toBe(true);
+    expect(isBluetoothMidiPortName('FP-30X')).toBe(false);
+
+    const portIn = new MockMidiInput('in-ble', 'FP-30X MIDI Bluetooth', 'Roland');
+    const mockAccess = {
+      inputs: new Map<string, MockMidiInput>([['in-ble', portIn]]),
+      outputs: new Map(),
+      onstatechange: null as (() => void) | null,
+    };
+
+    Object.defineProperty(navigator, 'requestMIDIAccess', {
+      configurable: true,
+      writable: true,
+      value: vi.fn().mockResolvedValue(mockAccess),
+    });
+
+    const { result } = renderHook(() => useMidiInput());
+    await act(async () => {
+      await result.current.connect();
+    });
+
+    expect(result.current.isBluetoothPort).toBe(true);
+    expect(result.current.lastMessageAtMs).toBeNull();
+
+    act(() => {
+      portIn.emit([0x90, 60, 80], 100);
+    });
+    expect(typeof result.current.lastMessageAtMs).toBe('number');
+
+    act(() => {
+      result.current.disconnect();
+    });
+    expect(result.current.lastMessageAtMs).toBeNull();
+    expect(result.current.isBluetoothPort).toBe(false);
   });
 });

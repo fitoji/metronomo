@@ -5,6 +5,7 @@ import {
   getLedgerLines,
   layoutStaffNotes,
   midiToStaffPosition,
+  resolveHandSplitMidi,
 } from '@/lib/staffNotation';
 
 describe('staffNotation', () => {
@@ -100,5 +101,35 @@ describe('staffNotation', () => {
 
     const cols = treble.map((n) => n.accidentalCol);
     expect(new Set(cols).size).toBeGreaterThanOrEqual(2);
+  });
+
+  test('supports E4 and auto hand split modes', () => {
+    expect(resolveHandSplitMidi('C4')).toBe(60);
+    expect(resolveHandSplitMidi('E4')).toBe(64);
+    expect(assignClef(62, 'grand', resolveHandSplitMidi('E4'))).toBe('bass');
+    expect(assignClef(64, 'grand', resolveHandSplitMidi('E4'))).toBe('treble');
+
+    const { treble, bass } = layoutStaffNotes(
+      [
+        { midi: 48, velocity: 80, state: 'pressed' },
+        { midi: 62, velocity: 80, state: 'pressed' },
+        { midi: 67, velocity: 80, state: 'pressed' },
+      ],
+      'grand',
+      'sharp',
+      false,
+      'E4'
+    );
+    expect(bass.map((n) => n.midi)).toEqual([48, 62]);
+    expect(treble.map((n) => n.midi)).toEqual([67]);
+  });
+
+  test('spells notes relative to selected key signature', () => {
+    // In B major (5 sharps), C# prints nothing and C natural prints natural
+    expect(midiToStaffPosition(61, 'sharp', 'B').accidental).toBe('');
+    expect(midiToStaffPosition(60, 'sharp', 'B').accidental).toBe('natural');
+    // In Bb major (2 flats), Bb prints nothing and B natural prints natural
+    expect(midiToStaffPosition(70, 'flat', 'Bb').accidental).toBe('');
+    expect(midiToStaffPosition(71, 'flat', 'Bb').accidental).toBe('natural');
   });
 });
