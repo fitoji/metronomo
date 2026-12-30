@@ -19,6 +19,12 @@ import { defaultAccentsForSignature } from '@/lib/beatPatterns';
 const PracticeStatsCard = lazy(() =>
   import('@/components/PracticeStatsCard').then((m) => ({ default: m.PracticeStatsCard }))
 );
+import {
+  DEFAULT_CV_THRESHOLD_PCT,
+  DEFAULT_LEGATO_TARGET_MS,
+  DEFAULT_REPLAY_SECONDS,
+  REPLAY_SECONDS_MAX,
+} from '@/components/SettingsMidiSection';
 const SettingsDialog = lazy(() =>
   import('@/components/SettingsDialog').then((m) => ({ default: m.SettingsDialog }))
 );
@@ -32,6 +38,7 @@ const StudioWorkspace = lazy(() =>
   import('@/components/StudioWorkspace').then((m) => ({ default: m.StudioWorkspace }))
 );
 import { useAppPreferences } from '@/hooks/useAppPreferences';
+import { parseMidiMessage } from '@/lib/midi';
 import {
   KEY_SIGNATURES,
   writeStoredHandSplitMode,
@@ -151,6 +158,8 @@ function App() {
     pushBeatTarget,
     clearBeatTargets,
     evaluateOnset,
+    showReplayRhythmEval,
+    prepareReplayTimeline,
     getSessionSummaryForSave,
   } = useMidiRhythmEval();
 
@@ -310,7 +319,9 @@ function App() {
 
   const calibrationOnsetRef = useRef<(timestamp: number) => boolean>(() => false);
   const replayIsPlayingRef = useRef(false);
-  const replayRecordRef = useRef<(event: import('@/lib/midi').MidiEvent) => void>(() => {});
+  const replayRecordRef = useRef<
+    (event: import('@/lib/midi').MidiEvent, rhythm?: import('@/lib/rhythmEval').RhythmEvaluation | null) => void
+  >(() => {});
   const midiStumbles = useMidiStumbles();
   const midiStumblesRecordRef = useRef(midiStumbles.recordMidiEvent);
   const currentBpmRef = useRef(bpm);
@@ -326,21 +337,101 @@ function App() {
   const midi = useMidiInput({
     onMidiEvent: (event) => {
       if (replayIsPlayingRef.current) return;
-      replayRecordRef.current(event);
       midiStumblesRecordRef.current(
         event,
         playingRef.current ? currentBpmRef.current : null,
         currentSubdivisionsRef.current
       );
-      if (event.type !== 'noteon') return;
+      if (event.type !== 'noteon') {
+        replayRecordRef.current(event);
+        return;
+      }
       if (calibrationOnsetRef.current(event.timestamp)) return;
-      if (!playingRef.current) return;
-      evaluateOnset(event.timestamp, event.note, event.velocity);
+      if (!playingRef.current) {
+        replayRecordRef.current(event);
+        return;
+      }
+      const evaluation = evaluateOnset(event.timestamp, event.note, event.velocity);
+      replayRecordRef.current(event, evaluation);
     },
   });
 
+  const [midiReplaySeconds, setMidiReplaySeconds] = useState<number>(() => {
+    try {
+      const raw = Number(window.localStorage.getItem('metronomo:midi-replay-seconds:v1'));
+      return Number.isFinite(raw) && raw >= 15 && raw <= REPLAY_SECONDS_MAX
+        ? Math.round(raw)
+        : DEFAULT_REPLAY_SECONDS;
+    } catch {
+      return DEFAULT_REPLAY_SECONDS;
+    }
+  });
+  const [midiCvThresholdPct, setMidiCvThresholdPct] = useState<number>(() => {
+    try {
+      const raw = Number(window.localStorage.getItem('metronomo:midi-cv-threshold:v1'));
+      return Number.isFinite(raw) && raw >= 5 && raw <= 40
+        ? Math.round(raw)
+        : DEFAULT_CV_THRESHOLD_PCT;
+    } catch {
+      return DEFAULT_CV_THRESHOLD_PCT;
+    }
+  });
+  const [midiLegatoTargetMs, setMidiLegatoTargetMs] = useState<number>(() => {
+    try {
+      const raw = Number(window.localStorage.getItem('metronomo:midi-legato-target-ms:v1'));
+      return Number.isFinite(raw) && raw >= -200 && raw <= 100
+        ? Math.round(raw)
+        : DEFAULT_LEGATO_TARGET_MS;
+    } catch {
+      return DEFAULT_LEGATO_TARGET_MS;
+    }
+  });
+
+  const handleChangeReplaySeconds = useCallback((seconds: number) => {
+    setMidiReplaySeconds(seconds);
+    try {
+      window.localStorage.setItem('metronomo:midi-replay-seconds:v1', String(seconds));
+    } catch {
+      // Ignore storage errors.
+    }
+  }, []);
+
+  const handleChangeCvThresholdPct = useCallback((pct: number) => {
+    setMidiCvThresholdPct(pct);
+    try {
+      window.localStorage.setItem('metronomo:midi-cv-threshold:v1', String(pct));
+    } catch {
+      // Ignore storage errors.
+    }
+  }, []);
+
+  const handleChangeLegatoTargetMs = useCallback((ms: number) => {
+    setMidiLegatoTargetMs(ms);
+    try {
+      window.localStorage.setItem('metronomo:midi-legato-target-ms:v1', String(ms));
+    } catch {
+      // Ignore storage errors.
+    }
+  }, []);
+
   const midiReplay = useMidiRetrospectiveReplay({
+    retentionMs: REPLAY_SECONDS_MAX * 1000,
     sendFramesFallback: midi.sendRawFrames,
+    onPlaybackStart: () => {
+      prepareReplayTimeline();
+    },
+    onVisualEvent: (data, rhythm) => {
+      const nowMs = performance.now();
+      const parsed = parseMidiMessage(data, nowMs);
+      if (!parsed) return;
+      midi.applyVisualEvent?.(parsed);
+      if (parsed.type === 'noteon' && rhythm) {
+        showReplayRhythmEval(rhythm, parsed.note, parsed.velocity, nowMs);
+      }
+    },
+    onPlaybackEnd: () => {
+      midi.panic();
+    },
   });
 
   const bleToastShownForPortRef = useRef<string | null>(null);
@@ -646,6 +737,12 @@ function App() {
         onChangeFontScale={handleChangeFontScale}
         onExportDb={handleExportDb}
         onImportDb={handleImportDb}
+        replaySeconds={midiReplaySeconds}
+        onChangeReplaySeconds={handleChangeReplaySeconds}
+        cvThresholdPct={midiCvThresholdPct}
+        onChangeCvThresholdPct={handleChangeCvThresholdPct}
+        legatoTargetMs={midiLegatoTargetMs}
+        onChangeLegatoTargetMs={handleChangeLegatoTargetMs}
       />
     </Suspense>
   );
@@ -735,6 +832,7 @@ function App() {
             soundDrawerOpen,
             onToggleSoundDrawer: () => setSoundDrawerOpen((prev) => !prev),
             replay: midiReplay,
+            replaySeconds: midiReplaySeconds,
             stumbles: midiStumbles.stumbles,
           }}
           minimizedContent={{
@@ -895,6 +993,9 @@ function App() {
                 <ScoreStaffPanel
                   pressedNotes={midi.keyboard.pressedNotes}
                   sustainedNotes={midi.keyboard.sustainedNotes}
+                  bleLattice={Boolean(midi.isBluetoothPort || midi.isBleLattice)}
+                  replayNotes={midiReplay.replayNotes}
+                  replayOffsetMs={midiReplay.replayOffsetMs}
                 />
               </Suspense>
             ),
@@ -966,7 +1067,7 @@ function App() {
             sync: (
               <div className="p-6">
                 <MidiRhythmPanel
-                  isMetronomePlaying={isPlaying}
+                  isMetronomePlaying={isPlaying || midiReplay.isReplaying}
                   rhythmStats={rhythmStats}
                   lastEvaluation={lastRhythmEval}
                   gridMode={rhythmGridMode}
@@ -1060,8 +1161,11 @@ function App() {
           timelineNotes={timelineNotes}
           calibration={calibration}
           midiReplay={midiReplay}
+          midiReplaySeconds={midiReplaySeconds}
           midiStumbles={midiStumbles.stumbles}
           midiDynamics={midiStumbles.dynamics}
+          midiCvThresholdPct={midiCvThresholdPct}
+          midiLegatoTargetMs={midiLegatoTargetMs}
           onResetMidiStumbles={midiStumbles.reset}
           soundDrawerOpen={soundDrawerOpen}
           onToggleSoundDrawer={() => setSoundDrawerOpen((prev) => !prev)}

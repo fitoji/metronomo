@@ -172,7 +172,7 @@ export function useMidiRhythmEval() {
   }, []);
 
   const evaluateOnset = useCallback(
-    (timestamp: number, note = 60, velocity = 90) => {
+    (timestamp: number, note = 60, velocity = 90): RhythmEvaluation => {
       const noteId = nextTimelineIdRef.current;
       nextTimelineIdRef.current += 1;
 
@@ -197,7 +197,7 @@ export function useMidiRhythmEval() {
           });
           return kept.length > 64 ? kept.slice(kept.length - 64) : kept;
         });
-        return;
+        return clusterEval;
       }
 
       lastClusterStartRef.current = timestamp;
@@ -238,9 +238,44 @@ export function useMidiRhythmEval() {
         });
         return kept.length > 64 ? kept.slice(kept.length - 64) : kept;
       });
+      return evaluation;
     },
     []
   );
+
+  const showReplayRhythmEval = useCallback(
+    (
+      evaluation: RhythmEvaluation,
+      note: number,
+      velocity: number,
+      timestamp: number
+    ) => {
+      const noteId = nextTimelineIdRef.current;
+      nextTimelineIdRef.current += 1;
+      setLastRhythmEval(evaluation);
+      setTimelineNotes((prev) => {
+        const cutoff = timestamp - TIMELINE_RETENTION_MS;
+        const kept = prev.filter((item) => item.timeMs >= cutoff);
+        kept.push({
+          id: noteId,
+          timeMs: timestamp,
+          note,
+          velocity,
+          verdict: evaluation.verdict,
+          deltaMs: evaluation.deltaMs,
+          targetTimeMs: evaluation.targetTimeMs,
+          isClusterPrimary: true,
+        });
+        return kept.length > 64 ? kept.slice(kept.length - 64) : kept;
+      });
+    },
+    []
+  );
+
+  const prepareReplayTimeline = useCallback(() => {
+    setTimelineBeats([]);
+    setTimelineNotes([]);
+  }, []);
 
   const getSessionSummaryForSave = useCallback(() => {
     if (rhythmDeltasRef.current.length < 4) return null;
@@ -267,6 +302,8 @@ export function useMidiRhythmEval() {
     pushBeatTarget,
     clearBeatTargets,
     evaluateOnset,
+    showReplayRhythmEval,
+    prepareReplayTimeline,
     getSessionSummaryForSave,
   };
 }

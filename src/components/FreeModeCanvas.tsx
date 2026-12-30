@@ -131,8 +131,11 @@ interface FreeModeCanvasProps {
   timelineNotes?: readonly TimelineNote[];
   calibration?: MidiLatencyCalibrationState;
   midiReplay?: MidiReplayControls;
+  midiReplaySeconds?: number;
   midiStumbles?: StumbleSummary;
   midiDynamics?: MidiDynamicsSummary;
+  midiCvThresholdPct?: number;
+  midiLegatoTargetMs?: number;
   onResetMidiStumbles?: () => void;
   soundDrawerOpen: boolean;
   onToggleSoundDrawer: () => void;
@@ -219,8 +222,11 @@ export function FreeModeCanvas({
   timelineNotes,
   calibration,
   midiReplay,
+  midiReplaySeconds,
   midiStumbles,
   midiDynamics,
+  midiCvThresholdPct,
+  midiLegatoTargetMs,
   onResetMidiStumbles,
   soundDrawerOpen,
   onToggleSoundDrawer,
@@ -586,8 +592,11 @@ export function FreeModeCanvas({
                 timelineNotes={timelineNotes}
                 calibration={calibration}
                 replay={midiReplay}
+                replaySeconds={midiReplaySeconds}
                 stumbles={midiStumbles}
                 dynamics={midiDynamics}
+                cvThresholdPct={midiCvThresholdPct}
+                legatoTargetMs={midiLegatoTargetMs}
                 onResetStumbles={onResetMidiStumbles}
                 onOpenSoundDrawer={onToggleSoundDrawer}
                 isSoundDrawerOpen={soundDrawerOpen}

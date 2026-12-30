@@ -77,6 +77,8 @@ export interface UseMidiInputResult {
     channel1Based?: number
   ) => boolean;
   sendRawFrames?: (frames: number[][]) => boolean;
+  /** Updates the visual keyboard/staff state without triggering recording or metrics. */
+  applyVisualEvent?: (event: MidiEvent) => void;
   panic: () => void;
 }
 
@@ -366,6 +368,10 @@ export function useMidiInput(
     [selectedOutputId, status]
   );
 
+  const applyVisualEvent = useCallback((event: MidiEvent) => {
+    setKeyboard((prev) => applyMidiEvent(prev, event));
+  }, []);
+
   const panic = useCallback(() => {
     setKeyboard(createEmptyMidiKeyboardState());
   }, []);
@@ -399,6 +405,7 @@ export function useMidiInput(
     resetControllers,
     sendNotePing,
     sendRawFrames,
+    applyVisualEvent,
     panic,
   };
 }

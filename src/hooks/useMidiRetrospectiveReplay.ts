@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MidiEvent } from '@/lib/midi';
+import type { RhythmEvaluation } from '@/lib/rhythmEval';
 import {
   clearMidiReplayBuffer,
   createMidiReplayBuffer,
   DEFAULT_REPLAY_RETENTION_MS,
+  getReplayScoreNotes,
   recordReplayEvent,
   sliceReplayWindow,
+  type ReplayScoreNote,
 } from '@/lib/midiReplayBuffer';
 import { isTauriRuntime } from '@/platform';
 import { tauriInvoke } from '@/platform/tauri/ipc';
@@ -13,6 +16,9 @@ import { tauriInvoke } from '@/platform/tauri/ipc';
 export interface UseMidiRetrospectiveReplayOptions {
   retentionMs?: number;
   sendFramesFallback?: (frames: number[][]) => boolean;
+  onPlaybackStart?: () => void;
+  onVisualEvent?: (data: number[], rhythm?: RhythmEvaluation) => void;
+  onPlaybackEnd?: () => void;
 }
 
 export function useMidiRetrospectiveReplay(
@@ -21,6 +27,9 @@ export function useMidiRetrospectiveReplay(
   const {
     retentionMs = DEFAULT_REPLAY_RETENTION_MS,
     sendFramesFallback,
+    onPlaybackStart,
+    onVisualEvent,
+    onPlaybackEnd,
   } = options;
 
   const bufferRef = useRef(createMidiReplayBuffer(retentionMs));
@@ -28,13 +37,30 @@ export function useMidiRetrospectiveReplay(
   const stopTimerRef = useRef<number | null>(null);
   const webTimersRef = useRef<number[]>([]);
   const activeChannelsRef = useRef<number[]>([]);
+  const onPlaybackStartRef = useRef(onPlaybackStart);
+  const onVisualEventRef = useRef(onVisualEvent);
+  const onPlaybackEndRef = useRef(onPlaybackEnd);
+
+  useEffect(() => {
+    onPlaybackStartRef.current = onPlaybackStart;
+    onVisualEventRef.current = onVisualEvent;
+    onPlaybackEndRef.current = onPlaybackEnd;
+  });
 
   const [isReplaying, setIsReplaying] = useState(false);
+  const [replayNotes, setReplayNotes] = useState<ReplayScoreNote[]>([]);
+  const [replayOffsetMs, setReplayOffsetMs] = useState<number | null>(null);
+  const replayStartPerfRef = useRef<number | null>(null);
+  const replayRafRef = useRef<number | null>(null);
 
   const clearTimers = useCallback(() => {
     if (stopTimerRef.current !== null) {
       window.clearTimeout(stopTimerRef.current);
       stopTimerRef.current = null;
+    }
+    if (replayRafRef.current !== null) {
+      window.cancelAnimationFrame(replayRafRef.current);
+      replayRafRef.current = null;
     }
     for (const id of webTimersRef.current) {
       window.clearTimeout(id);
@@ -56,14 +82,20 @@ export function useMidiRetrospectiveReplay(
     }
     activeChannelsRef.current = [];
     isReplayingRef.current = false;
+    replayStartPerfRef.current = null;
+    setReplayOffsetMs(null);
     setIsReplaying(false);
+    onPlaybackEndRef.current?.();
   }, [clearTimers, sendFramesFallback]);
 
-  const recordEvent = useCallback((event: MidiEvent) => {
-    // Pause buffer recording while replaying so playback/playing-along doesn't pollute it
-    if (isReplayingRef.current) return;
-    recordReplayEvent(bufferRef.current, event);
-  }, []);
+  const recordEvent = useCallback(
+    (event: MidiEvent, rhythm?: RhythmEvaluation | null) => {
+      // Pause buffer recording while replaying so playback/playing-along doesn't pollute it
+      if (isReplayingRef.current) return;
+      recordReplayEvent(bufferRef.current, event, rhythm);
+    },
+    []
+  );
 
   const playLast = useCallback(
     (windowMs = 30_000): boolean => {
@@ -76,17 +108,36 @@ export function useMidiRetrospectiveReplay(
       clearTimers();
       activeChannelsRef.current = channels;
       isReplayingRef.current = true;
+      setReplayNotes(getReplayScoreNotes(events));
+      replayStartPerfRef.current = performance.now();
+      setReplayOffsetMs(0);
       setIsReplaying(true);
+      onPlaybackStartRef.current?.();
+
+      const tickOffset = () => {
+        if (!isReplayingRef.current || replayStartPerfRef.current === null) return;
+        setReplayOffsetMs(performance.now() - replayStartPerfRef.current);
+        replayRafRef.current = window.requestAnimationFrame(tickOffset);
+      };
+      replayRafRef.current = window.requestAnimationFrame(tickOffset);
 
       if (isTauriRuntime()) {
         void tauriInvoke<boolean>('midi_play_sequence', { events }).catch(() => {
           stop();
         });
+        for (const ev of events) {
+          const id = window.setTimeout(() => {
+            if (!isReplayingRef.current) return;
+            onVisualEventRef.current?.(ev.data, ev.rhythm);
+          }, ev.offsetMs);
+          webTimersRef.current.push(id);
+        }
       } else if (sendFramesFallback) {
         for (const ev of events) {
           const id = window.setTimeout(() => {
             if (!isReplayingRef.current) return;
             sendFramesFallback([ev.data]);
+            onVisualEventRef.current?.(ev.data, ev.rhythm);
           }, ev.offsetMs);
           webTimersRef.current.push(id);
         }
@@ -96,9 +147,16 @@ export function useMidiRetrospectiveReplay(
       }
 
       stopTimerRef.current = window.setTimeout(() => {
+        if (replayRafRef.current !== null) {
+          window.cancelAnimationFrame(replayRafRef.current);
+          replayRafRef.current = null;
+        }
         activeChannelsRef.current = [];
         isReplayingRef.current = false;
+        replayStartPerfRef.current = null;
+        setReplayOffsetMs(null);
         setIsReplaying(false);
+        onPlaybackEndRef.current?.();
       }, durationMs + 100);
 
       return true;
@@ -108,6 +166,7 @@ export function useMidiRetrospectiveReplay(
 
   const clear = useCallback(() => {
     stop();
+    setReplayNotes([]);
     clearMidiReplayBuffer(bufferRef.current);
   }, [stop]);
 
@@ -120,6 +179,8 @@ export function useMidiRetrospectiveReplay(
   return {
     isReplaying,
     isReplayingRef,
+    replayNotes,
+    replayOffsetMs,
     recordEvent,
     playLast,
     stop,

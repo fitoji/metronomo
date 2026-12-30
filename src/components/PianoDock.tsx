@@ -60,6 +60,7 @@ export interface PianoDockProps {
   soundDrawerOpen: boolean;
   onToggleSoundDrawer: () => void;
   replay?: MidiReplayControls;
+  replaySeconds?: number;
   stumbles?: StumbleSummary;
 }
 
@@ -74,6 +75,7 @@ export function PianoDock({
   soundDrawerOpen,
   onToggleSoundDrawer,
   replay,
+  replaySeconds = 30,
   stumbles,
 }: PianoDockProps) {
   const pressedNotes = Object.entries(midi.keyboard.pressedNotes)
@@ -276,8 +278,12 @@ export function PianoDock({
             {midi.status === 'connected' && replay && (
               <button
                 type="button"
-                onClick={() => (replay.isReplaying ? replay.stop() : replay.playLast(30_000))}
-                aria-label={replay.isReplaying ? 'Detener replay' : 'Escuchar últimos 30 s'}
+                onClick={() =>
+                  replay.isReplaying ? replay.stop() : replay.playLast(replaySeconds * 1000)
+                }
+                aria-label={
+                  replay.isReplaying ? 'Detener replay' : `Escuchar últimos ${replaySeconds} s`
+                }
                 className={cn(
                   'hidden items-center rounded-md border px-1.5 py-0.5 text-[10px] font-medium transition-colors md:inline-flex',
                   replay.isReplaying
@@ -285,7 +291,7 @@ export function PianoDock({
                     : 'border-stone-700/80 bg-stone-900/80 text-stone-300 hover:border-amber-400/40 hover:text-amber-200'
                 )}
               >
-                {replay.isReplaying ? 'Parar' : 'Replay 30s'}
+                {replay.isReplaying ? 'Parar' : `Replay ${replaySeconds}s`}
               </button>
             )}
 

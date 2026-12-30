@@ -24,8 +24,11 @@ import type { UseMidiInputResult } from '@/hooks/useMidiInput';
 import type { MidiLatencyCalibrationState } from '@/hooks/useMidiLatencyCalibration';
 import { cn } from '@/lib/utils';
 
+import type { ReplayScoreNote } from '@/lib/midiReplayBuffer';
 export interface MidiReplayControls {
   isReplaying: boolean;
+  replayNotes?: readonly ReplayScoreNote[];
+  replayOffsetMs?: number | null;
   playLast: (windowMs: number) => boolean;
   stop: () => void;
 }
@@ -51,8 +54,11 @@ interface MidiPracticeCardProps {
   borderGlowEnabled?: boolean;
   viewport?: UsePianoViewportResult;
   replay?: MidiReplayControls;
+  replaySeconds?: number;
   stumbles?: StumbleSummary;
   dynamics?: MidiDynamicsSummary;
+  cvThresholdPct?: number;
+  legatoTargetMs?: number;
   onResetStumbles?: () => void;
 }
 
@@ -91,8 +97,11 @@ export function MidiPracticeCard({
   borderGlowEnabled = true,
   viewport: externalViewport,
   replay,
+  replaySeconds = 60,
   stumbles,
   dynamics,
+  cvThresholdPct = 20,
+  legatoTargetMs = 0,
   onResetStumbles,
 }: MidiPracticeCardProps) {
   const pressedNotes = Object.entries(midi.keyboard.pressedNotes)
@@ -427,6 +436,8 @@ export function MidiPracticeCard({
                     pressedNotes={midi.keyboard.pressedNotes}
                     sustainedNotes={midi.keyboard.sustainedNotes}
                     bleLattice={isBleConnected}
+                    replayNotes={replay?.replayNotes}
+                    replayOffsetMs={replay?.replayOffsetMs}
                     compact
                   />
                 </div>
@@ -502,7 +513,7 @@ export function MidiPracticeCard({
             </div>
 
             <MidiRhythmPanel
-              isMetronomePlaying={isMetronomePlaying}
+              isMetronomePlaying={isMetronomePlaying || Boolean(replay?.isReplaying)}
               rhythmStats={rhythmStats}
               lastEvaluation={lastEvaluation}
               gridMode={gridMode}
@@ -536,21 +547,20 @@ export function MidiPracticeCard({
                     Detener
                   </Button>
                 ) : (
-                  <div className="flex items-center gap-1">
-                    {[
-                      { label: '15 s', ms: 15_000 },
-                      { label: '30 s', ms: 30_000 },
-                      { label: '60 s', ms: 60_000 },
-                    ].map((opt) => (
-                      <Button
-                        key={opt.ms}
-                        onClick={() => replay.playLast(opt.ms)}
-                        aria-label={`Escuchar últimos ${opt.label}`}
-                        className="rounded-lg border border-stone-700/80 bg-stone-900/80 px-2 py-1 text-[11px] font-medium tabular-nums text-stone-200 transition-colors hover:border-amber-400/40 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
-                      >
-                        {opt.label}
-                      </Button>
-                    ))}
+                  <div className="flex flex-wrap items-center gap-1">
+                    {[15, 30, replaySeconds]
+                      .filter((sec, idx, arr) => arr.indexOf(sec) === idx)
+                      .sort((a, b) => a - b)
+                      .map((sec) => (
+                        <Button
+                          key={sec}
+                          onClick={() => replay.playLast(sec * 1000)}
+                          aria-label={`Escuchar últimos ${sec} s`}
+                          className="rounded-lg border border-stone-700/80 bg-stone-900/80 px-2 py-1 text-[11px] font-medium tabular-nums text-stone-200 transition-colors hover:border-amber-400/40 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+                        >
+                          {sec} s
+                        </Button>
+                      ))}
                   </div>
                 )}
               </div>
@@ -569,11 +579,28 @@ export function MidiPracticeCard({
                     G:{stumbles.grabCount} D:{stumbles.doubleCount} B:{stumbles.brushCount}
                   </span>
                   {dynamics && dynamics.noteCount > 1 && (
-                    <span className="text-stone-400">
-                      CV {dynamics.velocityCvPct}%
-                      {dynamics.avgLegatoOverlapMs !== null
-                        ? ` · Leg ${dynamics.avgLegatoOverlapMs > 0 ? '+' : ''}${dynamics.avgLegatoOverlapMs} ms`
-                        : ''}
+                    <span className="flex items-center gap-1.5 text-stone-400">
+                      <span
+                        className={
+                          dynamics.velocityCvPct <= cvThresholdPct
+                            ? 'text-emerald-300'
+                            : 'text-amber-300'
+                        }
+                      >
+                        CV {dynamics.velocityCvPct}%
+                      </span>
+                      {dynamics.avgLegatoOverlapMs !== null && (
+                        <span
+                          className={
+                            Math.abs(dynamics.avgLegatoOverlapMs - legatoTargetMs) <= 25
+                              ? 'text-emerald-300'
+                              : 'text-amber-300'
+                          }
+                        >
+                          Leg {dynamics.avgLegatoOverlapMs > 0 ? '+' : ''}
+                          {dynamics.avgLegatoOverlapMs} ms
+                        </span>
+                      )}
                     </span>
                   )}
                 </div>

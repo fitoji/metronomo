@@ -1,4 +1,5 @@
 import type { MidiEvent } from '@/lib/midi';
+import type { RhythmEvaluation } from '@/lib/rhythmEval';
 
 export const DEFAULT_REPLAY_RETENTION_MS = 60_000;
 
@@ -8,11 +9,13 @@ export interface ReplayBufferEntry {
   data: [number, number, number];
   kind: 'noteon' | 'noteoff' | 'sustain';
   cc64Value?: number;
+  rhythm?: RhythmEvaluation;
 }
 
 export interface ScheduledMidiEvent {
   offsetMs: number;
   data: number[];
+  rhythm?: RhythmEvaluation;
 }
 
 export interface MidiReplayBuffer {
@@ -31,7 +34,8 @@ export function createMidiReplayBuffer(
 
 export function recordReplayEvent(
   buffer: MidiReplayBuffer,
-  event: MidiEvent
+  event: MidiEvent,
+  rhythm?: RhythmEvaluation | null
 ): void {
   const ch = event.channel & 0x0f;
   let entry: ReplayBufferEntry | null = null;
@@ -42,6 +46,7 @@ export function recordReplayEvent(
       channel: ch,
       data: [0x90 | ch, event.note & 0x7f, event.velocity & 0x7f],
       kind: 'noteon',
+      ...(rhythm ? { rhythm } : {}),
     };
   } else if (event.type === 'noteoff') {
     const vel = typeof event.velocity === 'number' ? event.velocity & 0x7f : 0;
@@ -132,7 +137,11 @@ export function sliceReplayWindow(
   for (const entry of inWindow) {
     const offsetMs = Math.max(0, entry.timestampMs - originMs);
     lastOffsetMs = offsetMs;
-    events.push({ offsetMs, data: [...entry.data] });
+    events.push({
+      offsetMs,
+      data: [...entry.data],
+      ...(entry.rhythm ? { rhythm: entry.rhythm } : {}),
+    });
   }
 
   const endOffsetMs = lastOffsetMs + 50;
@@ -147,4 +156,54 @@ export function sliceReplayWindow(
     channels,
     durationMs: endOffsetMs,
   };
+}
+
+export interface ReplayScoreNote {
+  onsetMs: number;
+  durationMs: number;
+  midi: number;
+  velocity: number;
+}
+
+/**
+ * Pairs noteon/noteoff events from a replay slice into clean note intervals
+ * starting at offsetMs = 0, suitable for rendering a scrollable score strip.
+ */
+export function getReplayScoreNotes(
+  events: readonly ScheduledMidiEvent[]
+): ReplayScoreNote[] {
+  const held = new Map<number, { onsetMs: number; velocity: number }>();
+  const notes: ReplayScoreNote[] = [];
+
+  for (const ev of events) {
+    if (ev.data.length < 3) continue;
+    const cmd = ev.data[0] & 0xf0;
+    const midi = ev.data[1] & 0x7f;
+    const vel = ev.data[2] & 0x7f;
+
+    if (cmd === 0x90 && vel > 0) {
+      const prev = held.get(midi);
+      if (prev) {
+        notes.push({
+          onsetMs: prev.onsetMs,
+          durationMs: Math.max(40, ev.offsetMs - prev.onsetMs),
+          midi,
+          velocity: prev.velocity,
+        });
+      }
+      held.set(midi, { onsetMs: ev.offsetMs, velocity: vel });
+    } else if (cmd === 0x80 || (cmd === 0x90 && vel === 0)) {
+      const open = held.get(midi);
+      if (!open) continue;
+      held.delete(midi);
+      notes.push({
+        onsetMs: open.onsetMs,
+        durationMs: Math.max(40, ev.offsetMs - open.onsetMs),
+        midi,
+        velocity: open.velocity,
+      });
+    }
+  }
+
+  return notes.sort((a, b) => a.onsetMs - b.onsetMs || a.midi - b.midi);
 }

@@ -1,9 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@ui-sdk/react/button';
+import {
+  Popover,
+  PopoverClose,
+  PopoverContent,
+  PopoverTrigger,
+} from '@ui-sdk/react/popover';
 import { Switch, SwitchThumb } from '@ui-sdk/react/switch';
 import { Toggle, ToggleGroup } from '@ui-sdk/react/toggle';
-import { Trash2 } from 'lucide-react';
+import { Download, Trash2 } from 'lucide-react';
 import { GrandStaffSvg } from '@/components/GrandStaffSvg';
+import { ReplayScoreStrip } from '@/components/ReplayScoreStrip';
+import { downloadMidiFile, downloadMusicXmlFile } from '@/lib/midiExport';
+import type { ReplayScoreNote } from '@/lib/midiReplayBuffer';
 import {
   detectActiveChord,
   type AccidentalPreference,
@@ -42,6 +51,8 @@ export interface ScoreStaffPanelProps {
   sustainedNotes: number[];
   compact?: boolean;
   bleLattice?: boolean;
+  replayNotes?: readonly ReplayScoreNote[];
+  replayOffsetMs?: number | null;
   className?: string;
 }
 
@@ -50,6 +61,8 @@ export function ScoreStaffPanel({
   sustainedNotes,
   compact = false,
   bleLattice = false,
+  replayNotes,
+  replayOffsetMs = null,
   className,
 }: ScoreStaffPanelProps) {
   const [accidental, setAccidental] = useState<AccidentalPreference>(
@@ -58,6 +71,7 @@ export function ScoreStaffPanel({
   const [clefMode, setClefMode] = useState<ClefMode>(readStoredClefMode);
   const [showLabels, setShowLabels] = useState<boolean>(readStoredShowNoteLabels);
   const [keepInStaff, setKeepInStaff] = useState<boolean>(readStoredKeepInStaff);
+  const [showReplayScore, setShowReplayScore] = useState<boolean>(false);
   const [handSplitMode, setHandSplitMode] = useState<HandSplitMode>(
     readStoredHandSplitMode
   );
@@ -377,6 +391,69 @@ export function ScoreStaffPanel({
                 <SwitchThumb className="block h-3 w-3 translate-x-0.5 rounded-full bg-stone-400 transition-transform data-[checked]:translate-x-4 data-[checked]:bg-amber-300" />
               </Switch>
             </label>
+
+            {replayNotes && replayNotes.length > 0 && (
+              <>
+                <label className="inline-flex cursor-pointer select-none items-center gap-1.5 pl-1 text-[11px] text-amber-200">
+                  <span>Partitura</span>
+                  <Switch
+                    checked={showReplayScore}
+                    onCheckedChange={setShowReplayScore}
+                    aria-label="Mostrar todas las notas del replay como partitura"
+                    className="relative inline-flex h-4 w-8 shrink-0 items-center rounded-full border border-amber-400/40 bg-stone-900 transition-colors data-[checked]:border-amber-400/60 data-[checked]:bg-amber-400/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+                  >
+                    <SwitchThumb className="block h-3 w-3 translate-x-0.5 rounded-full bg-stone-400 transition-transform data-[checked]:translate-x-4 data-[checked]:bg-amber-300" />
+                  </Switch>
+                </label>
+
+                <Popover>
+                  <PopoverTrigger
+                    aria-label="Exportar partitura del replay"
+                    className="inline-flex h-6 items-center gap-1 rounded-lg border border-amber-400/35 bg-amber-400/10 px-2 text-[11px] font-medium text-amber-200 transition-colors hover:bg-amber-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+                  >
+                    <Download className="h-3 w-3" aria-hidden="true" />
+                    Exportar
+                  </PopoverTrigger>
+                  <PopoverContent
+                    side="bottom"
+                    align="end"
+                    sideOffset={6}
+                    className="z-50 w-56 rounded-xl border border-amber-200/15 bg-[#191613] p-2 text-stone-100 shadow-2xl focus-visible:outline-none"
+                  >
+                    <div className="space-y-1">
+                      <PopoverClose
+                        onClick={() => {
+                          const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+                          downloadMidiFile(replayNotes, `replay-${stamp}.mid`);
+                        }}
+                        className="flex w-full flex-col items-start rounded-lg px-2.5 py-2 text-left text-xs transition-colors hover:bg-amber-400/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+                      >
+                        <span className="font-semibold text-amber-200">MIDI estándar (.mid)</span>
+                        <span className="text-[10px] text-stone-400">
+                          Timing y velocidad exactos (DAWs / MuseScore)
+                        </span>
+                      </PopoverClose>
+                      <PopoverClose
+                        onClick={() => {
+                          const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+                          downloadMusicXmlFile(replayNotes, `replay-${stamp}.musicxml`, {
+                            keySignature,
+                            handSplitMode,
+                            accidental,
+                          });
+                        }}
+                        className="flex w-full flex-col items-start rounded-lg px-2.5 py-2 text-left text-xs transition-colors hover:bg-amber-400/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+                      >
+                        <span className="font-semibold text-amber-200">MusicXML (.musicxml)</span>
+                        <span className="text-[10px] text-stone-400">
+                          Gran pentagrama, armadura y corte de manos
+                        </span>
+                      </PopoverClose>
+                    </div>
+                  </PopoverContent>
+                </Popover>
+              </>
+            )}
           </div>
         </div>
 
@@ -422,14 +499,25 @@ export function ScoreStaffPanel({
           compact ? 'h-[176px] flex-none' : 'flex-1'
         )}
       >
-        <GrandStaffSvg
-          clefMode={clefMode}
-          trebleNotes={layout.treble}
-          bassNotes={layout.bass}
-          ariaLabel={ariaLabel}
-          compact={compact}
-          keySignature={keySignature}
-        />
+        {showReplayScore && replayNotes && replayNotes.length > 0 ? (
+          <ReplayScoreStrip
+            notes={replayNotes}
+            keySignature={keySignature}
+            handSplitMode={handSplitMode}
+            accidental={accidental}
+            keepInStaff={keepInStaff}
+            currentOffsetMs={replayOffsetMs}
+          />
+        ) : (
+          <GrandStaffSvg
+            clefMode={clefMode}
+            trebleNotes={layout.treble}
+            bassNotes={layout.bass}
+            ariaLabel={ariaLabel}
+            compact={compact}
+            keySignature={keySignature}
+          />
+        )}
       </div>
 
       {showLabels && (

@@ -13,6 +13,7 @@ import { Check, Database, Download, Settings, Upload, User, X } from 'lucide-rea
 import Magnet from '@/components/Magnet';
 import { SettingsAppearanceSection } from '@/components/SettingsAppearanceSection';
 import { SettingsAudioSection } from '@/components/SettingsAudioSection';
+import { SettingsMidiSection } from '@/components/SettingsMidiSection';
 import { useDatabaseBackup } from '@/hooks/useDatabaseBackup';
 import { CARD_GAP_PX } from '@/lib/layout';
 import {
@@ -49,6 +50,12 @@ export interface SettingsDialogProps {
   onChangeFontScale?: (scale: number) => void;
   onExportDb?: () => Promise<void>;
   onImportDb?: (raw: string) => Promise<number>;
+  replaySeconds?: number;
+  onChangeReplaySeconds?: (seconds: number) => void;
+  cvThresholdPct?: number;
+  onChangeCvThresholdPct?: (pct: number) => void;
+  legatoTargetMs?: number;
+  onChangeLegatoTargetMs?: (ms: number) => void;
 }
 
 export function SettingsDialog({
@@ -73,6 +80,12 @@ export function SettingsDialog({
   onChangeFontScale,
   onExportDb,
   onImportDb,
+  replaySeconds,
+  onChangeReplaySeconds,
+  cvThresholdPct,
+  onChangeCvThresholdPct,
+  legatoTargetMs,
+  onChangeLegatoTargetMs,
 }: SettingsDialogProps) {
   const [open, setOpen] = useState(false);
   const [draftName, setDraftName] = useState(activeUser);
@@ -293,6 +306,15 @@ export function SettingsDialog({
                 onToggleBorderGlow={onToggleBorderGlow}
                 onChangeAppTheme={onChangeAppTheme}
                 onChangeFontScale={onChangeFontScale}
+              />
+
+              <SettingsMidiSection
+                replaySeconds={replaySeconds}
+                onChangeReplaySeconds={onChangeReplaySeconds}
+                cvThresholdPct={cvThresholdPct}
+                onChangeCvThresholdPct={onChangeCvThresholdPct}
+                legatoTargetMs={legatoTargetMs}
+                onChangeLegatoTargetMs={onChangeLegatoTargetMs}
               />
             </div>
           </div>
