@@ -8,6 +8,7 @@ interface CardSurfaceProps {
   glowRadius?: number;
   glowIntensity?: number;
   animated?: boolean;
+  backgroundColor?: string;
   className?: string;
   children: ReactNode;
 }
@@ -18,15 +19,16 @@ export function CardSurface({
   glowRadius = 36,
   glowIntensity = 0.95,
   animated = false,
+  backgroundColor = '#191613',
   className,
   children,
 }: CardSurfaceProps) {
   if (!borderGlowEnabled) {
     return (
       <div
-        style={{ borderRadius }}
+        style={{ borderRadius, backgroundColor }}
         className={cn(
-          'border border-stone-800/80 bg-[#191613] shadow-lg shadow-black/40',
+          'border border-stone-800/80 shadow-lg shadow-black/40',
           className
         )}
       >
@@ -39,7 +41,7 @@ export function CardSurface({
     <BorderGlow
       edgeSensitivity={25}
       glowColor="40 90 68"
-      backgroundColor="#191613"
+      backgroundColor={backgroundColor}
       borderRadius={borderRadius}
       glowRadius={glowRadius}
       glowIntensity={glowIntensity}

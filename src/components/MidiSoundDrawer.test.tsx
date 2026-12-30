@@ -288,4 +288,88 @@ describe('MidiSoundDrawer', () => {
     expect(midi.sendTone).toHaveBeenNthCalledWith(2, 1, 65, 19, 4);
     expect(onSaveSoundPreset).toHaveBeenCalledTimes(1);
   });
+
+  test('expands to two columns in Split and Dual modes', () => {
+    const baseKeyboardModeState = {
+      mode: 0 as 0 | 1 | 2 | 3,
+      splitPoint: 54,
+      splitBalance: 9,
+      splitLeftOctaveShift: 0,
+      splitRightOctaveShift: 0,
+      dualBalance: 9,
+      dualTone1OctaveShift: 0,
+      dualTone2OctaveShift: 0,
+      twinMode: 0 as 0 | 1,
+      splitLeftToneDt1: null,
+      dualLayerToneDt1: null,
+    };
+
+    const { rerender } = render(
+      <MidiSoundDrawer
+        open
+        onClose={vi.fn()}
+        midi={createMockMidi({
+          keyboardModeState: { ...baseKeyboardModeState, mode: 0 },
+        })}
+        soundState={createMockSoundState()}
+        outputChannel={4}
+        onChangeOutputChannel={vi.fn()}
+        soundPresets={[]}
+        activeSoundPresetId={null}
+        onSaveSoundPreset={vi.fn()}
+        onApplySoundPreset={vi.fn()}
+        onDeleteSoundPreset={vi.fn()}
+      />
+    );
+
+    expect(screen.getByTestId('midi-sound-drawer').className).toContain(
+      'max-w-[380px]'
+    );
+
+    rerender(
+      <MidiSoundDrawer
+        open
+        onClose={vi.fn()}
+        midi={createMockMidi({
+          keyboardModeState: { ...baseKeyboardModeState, mode: 1 },
+        })}
+        soundState={createMockSoundState()}
+        outputChannel={4}
+        onChangeOutputChannel={vi.fn()}
+        soundPresets={[]}
+        activeSoundPresetId={null}
+        onSaveSoundPreset={vi.fn()}
+        onApplySoundPreset={vi.fn()}
+        onDeleteSoundPreset={vi.fn()}
+      />
+    );
+
+    expect(screen.getByTestId('midi-sound-drawer').className).toContain(
+      'max-w-[680px]'
+    );
+    expect(screen.getByTestId('midi-split-columns')).toBeTruthy();
+
+    rerender(
+      <MidiSoundDrawer
+        open
+        onClose={vi.fn()}
+        midi={createMockMidi({
+          keyboardModeState: { ...baseKeyboardModeState, mode: 2 },
+        })}
+        soundState={createMockSoundState()}
+        outputChannel={4}
+        onChangeOutputChannel={vi.fn()}
+        soundPresets={[]}
+        activeSoundPresetId={null}
+        onSaveSoundPreset={vi.fn()}
+        onApplySoundPreset={vi.fn()}
+        onDeleteSoundPreset={vi.fn()}
+      />
+    );
+
+    expect(screen.getByTestId('midi-sound-drawer').className).toContain(
+      'max-w-[680px]'
+    );
+    expect(screen.getByTestId('midi-dual-columns')).toBeTruthy();
+  });
 });

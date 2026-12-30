@@ -202,6 +202,7 @@ export function MidiPracticeCard({
       borderRadius={24}
       glowRadius={32}
       glowIntensity={0.9}
+      backgroundColor="#181c22"
     >
       <div
         data-testid="midi-practice-card"

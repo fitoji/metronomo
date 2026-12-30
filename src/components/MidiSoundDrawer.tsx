@@ -277,6 +277,10 @@ export function MidiSoundDrawer({
     keyboardModeState.splitBalance
   );
   const [dualL, dualR] = balancePanelDisplayLR(keyboardModeState.dualBalance);
+  const isTwoColumnMode =
+    keyboardModeState.mode === 1 || keyboardModeState.mode === 2;
+  const mainDt1ToneId =
+    activeTone && !toneUsesBankProgram(activeTone) ? activeTone.id : '';
 
   const visibleCategories: readonly RolandToneCategory[] =
     categoryFilter === 'all' ? ROLAND_TONE_CATEGORIES : [categoryFilter];
@@ -305,7 +309,10 @@ export function MidiSoundDrawer({
           marginRight: 16,
           height: `calc(100dvh - ${topOffsetPx + bottomOffsetPx}px)`,
         }}
-        className="flex w-[calc(100vw-2rem)] max-w-[380px] flex-col overflow-hidden rounded-2xl border border-amber-200/20 bg-[#191613]/95 text-stone-100 shadow-2xl shadow-black/60 backdrop-blur-md focus-visible:outline-none"
+        className={cn(
+          'flex w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-amber-200/20 bg-[#191613]/95 text-stone-100 shadow-2xl shadow-black/60 backdrop-blur-md transition-[max-width] duration-200 ease-out focus-visible:outline-none',
+          isTwoColumnMode ? 'max-w-[680px]' : 'max-w-[380px]'
+        )}
       >
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-stone-800/80 px-4 py-3">
           <div className="flex min-w-0 items-center gap-2">
@@ -653,132 +660,254 @@ export function MidiSoundDrawer({
             </ToggleGroup>
 
             {keyboardModeState.mode === 1 && (
-              <div className="space-y-2.5 rounded-xl border border-stone-800/80 bg-stone-900/50 p-2.5">
-                <div className="space-y-1 text-[10px] text-stone-400">
-                  <span>Tono mano izquierda (Split)</span>
-                  <StudioSelect
-                    ariaLabel="Tono mano izquierda en Split"
-                    value={splitLeftToneId}
-                    onValueChange={(id) => {
-                      if (canUseSysexSettings) midi.setSplitLeftTone?.(id);
-                    }}
-                    placeholder="Seleccionar tono..."
-                    options={dt1ToneOptions}
-                  />
-                </div>
-                <div className="flex items-center justify-between text-[11px] text-stone-400">
-                  <span>Punto de división</span>
-                  <div className="flex items-center gap-1">
-                    <Button
-                      onClick={() =>
-                        midi.setSplitPoint?.(keyboardModeState.splitPoint - 1)
-                      }
-                      disabled={!canUseSysexSettings}
-                      aria-label="Bajar punto de split"
-                      className="inline-flex h-6 w-6 items-center justify-center rounded border border-stone-700 bg-stone-900 text-stone-300 hover:border-amber-400/40 disabled:opacity-40"
-                    >
-                      -
-                    </Button>
-                    <span className="min-w-10 text-center font-medium tabular-nums text-stone-200">
-                      {midiNumberToNoteName(keyboardModeState.splitPoint)}
-                    </span>
-                    <Button
-                      onClick={() =>
-                        midi.setSplitPoint?.(keyboardModeState.splitPoint + 1)
-                      }
-                      disabled={!canUseSysexSettings}
-                      aria-label="Subir punto de split"
-                      className="inline-flex h-6 w-6 items-center justify-center rounded border border-stone-700 bg-stone-900 text-stone-300 hover:border-amber-400/40 disabled:opacity-40"
-                    >
-                      +
-                    </Button>
+              <div
+                data-testid="midi-split-columns"
+                className="space-y-2.5 rounded-xl border border-stone-800/80 bg-stone-900/40 p-2.5"
+              >
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <div className="space-y-2 rounded-xl border border-sky-400/20 bg-sky-950/20 p-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold text-sky-200">
+                        Piano 1 · Izquierda
+                      </span>
+                      <span className="rounded bg-sky-400/15 px-1.5 py-0.5 text-[9px] font-medium text-sky-200">
+                        Bajo
+                      </span>
+                    </div>
+                    <div className="space-y-1 text-[10px] text-stone-400">
+                      <span>Tono mano izquierda (Split)</span>
+                      <StudioSelect
+                        ariaLabel="Tono mano izquierda en Split"
+                        value={splitLeftToneId}
+                        onValueChange={(id) => {
+                          if (canUseSysexSettings) midi.setSplitLeftTone?.(id);
+                        }}
+                        placeholder="Seleccionar tono..."
+                        options={dt1ToneOptions}
+                      />
+                    </div>
+                    <div className="space-y-1 text-[10px] text-stone-400">
+                      <span>Octava Izq.</span>
+                      <StudioSelect
+                        ariaLabel="Octava mano izquierda"
+                        value={String(keyboardModeState.splitLeftOctaveShift)}
+                        onValueChange={(val) => {
+                          if (canUseSysexSettings)
+                            midi.setSplitLeftOctaveShift?.(Number(val));
+                        }}
+                        options={Array.from({ length: 7 }, (_, i) => {
+                          const oct = i - 3;
+                          return {
+                            value: String(oct),
+                            label: oct > 0 ? `+${oct}` : String(oct),
+                          };
+                        })}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 rounded-xl border border-amber-400/20 bg-amber-950/15 p-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold text-amber-200">
+                        Piano 2 · Derecha
+                      </span>
+                      <span className="rounded bg-amber-400/15 px-1.5 py-0.5 text-[9px] font-medium text-amber-200">
+                        Principal
+                      </span>
+                    </div>
+                    <div className="space-y-1 text-[10px] text-stone-400">
+                      <span>Tono mano derecha (Split)</span>
+                      <StudioSelect
+                        ariaLabel="Tono mano derecha en Split"
+                        value={mainDt1ToneId}
+                        onValueChange={(id) => {
+                          if (!canUseSysexSettings) return;
+                          const found = ROLAND_FP30X_TONES.find(
+                            (t) => t.id === id
+                          );
+                          if (found) selectAndSendTone(found);
+                        }}
+                        placeholder="Seleccionar tono..."
+                        options={dt1ToneOptions}
+                      />
+                    </div>
+                    <div className="space-y-1 text-[10px] text-stone-400">
+                      <span>Octava Der.</span>
+                      <StudioSelect
+                        ariaLabel="Octava mano derecha"
+                        value={String(keyboardModeState.splitRightOctaveShift)}
+                        onValueChange={(val) => {
+                          if (canUseSysexSettings)
+                            midi.setSplitRightOctaveShift?.(Number(val));
+                        }}
+                        options={Array.from({ length: 7 }, (_, i) => {
+                          const oct = i - 3;
+                          return {
+                            value: String(oct),
+                            label: oct > 0 ? `+${oct}` : String(oct),
+                          };
+                        })}
+                      />
+                    </div>
                   </div>
                 </div>
-                <div className="space-y-1">
+
+                <div className="space-y-2 rounded-lg border border-stone-800/70 bg-stone-950/40 p-2.5">
                   <div className="flex items-center justify-between text-[11px] text-stone-400">
-                    <span>Balance Split (Izq:Der)</span>
-                    <span className="font-medium tabular-nums text-stone-200">
-                      {splitLeftL}:{splitLeftR}
-                    </span>
+                    <span>Punto de división</span>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        onClick={() =>
+                          midi.setSplitPoint?.(keyboardModeState.splitPoint - 1)
+                        }
+                        disabled={!canUseSysexSettings}
+                        aria-label="Bajar punto de split"
+                        className="inline-flex h-6 w-6 items-center justify-center rounded border border-stone-700 bg-stone-900 text-stone-300 hover:border-amber-400/40 disabled:opacity-40"
+                      >
+                        -
+                      </Button>
+                      <span className="min-w-10 text-center font-medium tabular-nums text-stone-200">
+                        {midiNumberToNoteName(keyboardModeState.splitPoint)}
+                      </span>
+                      <Button
+                        onClick={() =>
+                          midi.setSplitPoint?.(keyboardModeState.splitPoint + 1)
+                        }
+                        disabled={!canUseSysexSettings}
+                        aria-label="Subir punto de split"
+                        className="inline-flex h-6 w-6 items-center justify-center rounded border border-stone-700 bg-stone-900 text-stone-300 hover:border-amber-400/40 disabled:opacity-40"
+                      >
+                        +
+                      </Button>
+                    </div>
                   </div>
-                  <Slider
-                    min={0}
-                    max={18}
-                    step={1}
-                    disabled={!canUseSysexSettings}
-                    value={keyboardModeState.splitBalance}
-                    onValueChange={(next) => {
-                      const val = Array.isArray(next) ? next[0] : next;
-                      midi.setSplitBalance?.(val);
-                    }}
-                  >
-                    <SliderControl className="relative flex h-5 w-full touch-none items-center select-none">
-                      <SliderTrack className="relative h-1.5 w-full rounded-full bg-stone-800">
-                        <SliderIndicator className="h-full rounded-full bg-amber-400" />
-                        <SliderThumb
-                          aria-label="Balance Split"
-                          className="block h-3.5 w-3.5 -translate-x-1/2 rounded-full border-2 border-amber-300 bg-stone-950 shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
-                        />
-                      </SliderTrack>
-                    </SliderControl>
-                  </Slider>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="space-y-1 text-[10px] text-stone-400">
-                    <span>Octava Izq.</span>
-                    <StudioSelect
-                      ariaLabel="Octava mano izquierda"
-                      value={String(keyboardModeState.splitLeftOctaveShift)}
-                      onValueChange={(val) => {
-                        if (canUseSysexSettings)
-                          midi.setSplitLeftOctaveShift?.(Number(val));
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px] text-stone-400">
+                      <span>Balance Split (Izq:Der)</span>
+                      <span className="font-medium tabular-nums text-stone-200">
+                        {splitLeftL}:{splitLeftR}
+                      </span>
+                    </div>
+                    <Slider
+                      min={0}
+                      max={18}
+                      step={1}
+                      disabled={!canUseSysexSettings}
+                      value={keyboardModeState.splitBalance}
+                      onValueChange={(next) => {
+                        const val = Array.isArray(next) ? next[0] : next;
+                        midi.setSplitBalance?.(val);
                       }}
-                      options={Array.from({ length: 7 }, (_, i) => {
-                        const oct = i - 3;
-                        return {
-                          value: String(oct),
-                          label: oct > 0 ? `+${oct}` : String(oct),
-                        };
-                      })}
-                    />
-                  </div>
-                  <div className="space-y-1 text-[10px] text-stone-400">
-                    <span>Octava Der.</span>
-                    <StudioSelect
-                      ariaLabel="Octava mano derecha"
-                      value={String(keyboardModeState.splitRightOctaveShift)}
-                      onValueChange={(val) => {
-                        if (canUseSysexSettings)
-                          midi.setSplitRightOctaveShift?.(Number(val));
-                      }}
-                      options={Array.from({ length: 7 }, (_, i) => {
-                        const oct = i - 3;
-                        return {
-                          value: String(oct),
-                          label: oct > 0 ? `+${oct}` : String(oct),
-                        };
-                      })}
-                    />
+                    >
+                      <SliderControl className="relative flex h-5 w-full touch-none items-center select-none">
+                        <SliderTrack className="relative h-1.5 w-full rounded-full bg-stone-800">
+                          <SliderIndicator className="h-full rounded-full bg-amber-400" />
+                          <SliderThumb
+                            aria-label="Balance Split"
+                            className="block h-3.5 w-3.5 -translate-x-1/2 rounded-full border-2 border-amber-300 bg-stone-950 shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+                          />
+                        </SliderTrack>
+                      </SliderControl>
+                    </Slider>
                   </div>
                 </div>
               </div>
             )}
 
             {keyboardModeState.mode === 2 && (
-              <div className="space-y-2.5 rounded-xl border border-stone-800/80 bg-stone-900/50 p-2.5">
-                <div className="space-y-1 text-[10px] text-stone-400">
-                  <span>Segunda capa (Dual)</span>
-                  <StudioSelect
-                    ariaLabel="Tono de segunda capa en Dual"
-                    value={dualLayerToneId}
-                    onValueChange={(id) => {
-                      if (canUseSysexSettings) midi.setDualLayerTone?.(id);
-                    }}
-                    placeholder="Seleccionar tono..."
-                    options={dt1ToneOptions}
-                  />
+              <div
+                data-testid="midi-dual-columns"
+                className="space-y-2.5 rounded-xl border border-stone-800/80 bg-stone-900/40 p-2.5"
+              >
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <div className="space-y-2 rounded-xl border border-amber-400/20 bg-amber-950/15 p-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold text-amber-200">
+                        Piano 1 · Principal
+                      </span>
+                      <span className="rounded bg-amber-400/15 px-1.5 py-0.5 text-[9px] font-medium text-amber-200">
+                        Capa 1
+                      </span>
+                    </div>
+                    <div className="space-y-1 text-[10px] text-stone-400">
+                      <span>Primera capa (Dual)</span>
+                      <StudioSelect
+                        ariaLabel="Tono de primera capa en Dual"
+                        value={mainDt1ToneId}
+                        onValueChange={(id) => {
+                          if (!canUseSysexSettings) return;
+                          const found = ROLAND_FP30X_TONES.find(
+                            (t) => t.id === id
+                          );
+                          if (found) selectAndSendTone(found);
+                        }}
+                        placeholder="Seleccionar tono..."
+                        options={dt1ToneOptions}
+                      />
+                    </div>
+                    <div className="space-y-1 text-[10px] text-stone-400">
+                      <span>Octava Tono 1</span>
+                      <StudioSelect
+                        ariaLabel="Octava tono 1 en Dual"
+                        value={String(keyboardModeState.dualTone1OctaveShift)}
+                        onValueChange={(val) => {
+                          if (canUseSysexSettings)
+                            midi.setDualTone1OctaveShift?.(Number(val));
+                        }}
+                        options={Array.from({ length: 7 }, (_, i) => {
+                          const oct = i - 3;
+                          return {
+                            value: String(oct),
+                            label: oct > 0 ? `+${oct}` : String(oct),
+                          };
+                        })}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 rounded-xl border border-sky-400/20 bg-sky-950/20 p-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold text-sky-200">
+                        Piano 2 · Layer
+                      </span>
+                      <span className="rounded bg-sky-400/15 px-1.5 py-0.5 text-[9px] font-medium text-sky-200">
+                        Capa 2
+                      </span>
+                    </div>
+                    <div className="space-y-1 text-[10px] text-stone-400">
+                      <span>Segunda capa (Dual)</span>
+                      <StudioSelect
+                        ariaLabel="Tono de segunda capa en Dual"
+                        value={dualLayerToneId}
+                        onValueChange={(id) => {
+                          if (canUseSysexSettings) midi.setDualLayerTone?.(id);
+                        }}
+                        placeholder="Seleccionar tono..."
+                        options={dt1ToneOptions}
+                      />
+                    </div>
+                    <div className="space-y-1 text-[10px] text-stone-400">
+                      <span>Octava Tono 2</span>
+                      <StudioSelect
+                        ariaLabel="Octava tono 2 en Dual"
+                        value={String(keyboardModeState.dualTone2OctaveShift)}
+                        onValueChange={(val) => {
+                          if (canUseSysexSettings)
+                            midi.setDualTone2OctaveShift?.(Number(val));
+                        }}
+                        options={Array.from({ length: 7 }, (_, i) => {
+                          const oct = i - 3;
+                          return {
+                            value: String(oct),
+                            label: oct > 0 ? `+${oct}` : String(oct),
+                          };
+                        })}
+                      />
+                    </div>
+                  </div>
                 </div>
-                <div className="space-y-1">
+
+                <div className="space-y-1 rounded-lg border border-stone-800/70 bg-stone-950/40 p-2.5">
                   <div className="flex items-center justify-between text-[11px] text-stone-400">
                     <span>Balance Dual (T1:T2)</span>
                     <span className="font-medium tabular-nums text-stone-200">
@@ -806,44 +935,6 @@ export function MidiSoundDrawer({
                       </SliderTrack>
                     </SliderControl>
                   </Slider>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="space-y-1 text-[10px] text-stone-400">
-                    <span>Octava Tono 1</span>
-                    <StudioSelect
-                      ariaLabel="Octava tono 1 en Dual"
-                      value={String(keyboardModeState.dualTone1OctaveShift)}
-                      onValueChange={(val) => {
-                        if (canUseSysexSettings)
-                          midi.setDualTone1OctaveShift?.(Number(val));
-                      }}
-                      options={Array.from({ length: 7 }, (_, i) => {
-                        const oct = i - 3;
-                        return {
-                          value: String(oct),
-                          label: oct > 0 ? `+${oct}` : String(oct),
-                        };
-                      })}
-                    />
-                  </div>
-                  <div className="space-y-1 text-[10px] text-stone-400">
-                    <span>Octava Tono 2</span>
-                    <StudioSelect
-                      ariaLabel="Octava tono 2 en Dual"
-                      value={String(keyboardModeState.dualTone2OctaveShift)}
-                      onValueChange={(val) => {
-                        if (canUseSysexSettings)
-                          midi.setDualTone2OctaveShift?.(Number(val));
-                      }}
-                      options={Array.from({ length: 7 }, (_, i) => {
-                        const oct = i - 3;
-                        return {
-                          value: String(oct),
-                          label: oct > 0 ? `+${oct}` : String(oct),
-                        };
-                      })}
-                    />
-                  </div>
                 </div>
               </div>
             )}
