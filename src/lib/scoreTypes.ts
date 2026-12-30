@@ -1,7 +1,29 @@
+import type { ScheduledMidiEvent } from '@/lib/midiReplayBuffer';
 import type { KeySignatureId } from '@/lib/staffNotation';
+import {
+  MÄLZEL_SCALE,
+  nearestScaleIndex,
+  TIME_SIGNATURES,
+  type TimeSignature,
+} from '@/lib/tempo';
 
 export type ScoreSourceFormat = 'midi' | 'musicxml' | 'mxl';
 export type ScoreHandFilter = 'both' | 'right' | 'left';
+export type ScoreNoteStatus =
+  | 'pending'
+  | 'active'
+  | 'hit'
+  | 'perfect'
+  | 'ontime'
+  | 'early'
+  | 'late'
+  | 'wrong'
+  | 'missed';
+
+export interface ScoreNoteResult {
+  status: ScoreNoteStatus;
+  deltaMs?: number | null;
+}
 
 export interface ScoreNote {
   id: string;
@@ -185,3 +207,24 @@ export function buildScoreColumns(
     };
   });
 }
+
+export function nearestMaelzelBpm(bpm: number): number {
+  return MÄLZEL_SCALE[nearestScaleIndex(bpm)];
+}
+
+export function mapScoreTimeSignatureToMetronome(raw: string): {
+  signature: TimeSignature;
+  isExact: boolean;
+} {
+  const normalized = raw.trim();
+  if ((TIME_SIGNATURES as readonly string[]).includes(normalized)) {
+    return { signature: normalized as TimeSignature, isExact: true };
+  }
+  if (normalized === '2/2') return { signature: '2/4', isExact: false };
+  if (normalized === '3/8') return { signature: '3/4', isExact: false };
+  if (normalized === '6/8') return { signature: '12/8', isExact: false };
+  if (normalized === '9/8') return { signature: '3/4', isExact: false };
+  return { signature: '4/4', isExact: false };
+}
+
+export type { ScheduledMidiEvent };

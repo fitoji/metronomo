@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@ui-sdk/react/button';
 import {
   Popover,
@@ -8,9 +8,11 @@ import {
 } from '@ui-sdk/react/popover';
 import { Switch, SwitchThumb } from '@ui-sdk/react/switch';
 import { Toggle, ToggleGroup } from '@ui-sdk/react/toggle';
-import { Download, Trash2 } from 'lucide-react';
+import { Download, FolderOpen, Play, Square, Trash2, X } from 'lucide-react';
 import { GrandStaffSvg } from '@/components/GrandStaffSvg';
+import { InteractiveScoreView } from '@/components/InteractiveScoreView';
 import { ReplayScoreStrip } from '@/components/ReplayScoreStrip';
+import type { LoadedScoreControls } from '@/hooks/useLoadedScore';
 import { downloadMidiFile, downloadMusicXmlFile } from '@/lib/midiExport';
 import type { ReplayScoreNote } from '@/lib/midiReplayBuffer';
 import {
@@ -27,13 +29,11 @@ import {
   readStoredHandSplitMode,
   readStoredKeepInStaff,
   readStoredKeySignature,
-  readStoredShowNoteLabels,
   writeStoredAccidentalPreference,
   writeStoredClefMode,
   writeStoredHandSplitMode,
   writeStoredKeepInStaff,
   writeStoredKeySignature,
-  writeStoredShowNoteLabels,
   type ClefMode,
   type HandSplitMode,
   type KeySignatureId,
@@ -53,6 +53,8 @@ export interface ScoreStaffPanelProps {
   bleLattice?: boolean;
   replayNotes?: readonly ReplayScoreNote[];
   replayOffsetMs?: number | null;
+  loadedScore?: LoadedScoreControls;
+  bpm?: number;
   className?: string;
 }
 
@@ -63,13 +65,15 @@ export function ScoreStaffPanel({
   bleLattice = false,
   replayNotes,
   replayOffsetMs = null,
+  loadedScore,
+  bpm = 120,
   className,
 }: ScoreStaffPanelProps) {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [accidental, setAccidental] = useState<AccidentalPreference>(
     readStoredAccidentalPreference
   );
   const [clefMode, setClefMode] = useState<ClefMode>(readStoredClefMode);
-  const [showLabels, setShowLabels] = useState<boolean>(readStoredShowNoteLabels);
   const [keepInStaff, setKeepInStaff] = useState<boolean>(readStoredKeepInStaff);
   const [showReplayScore, setShowReplayScore] = useState<boolean>(false);
   const [handSplitMode, setHandSplitMode] = useState<HandSplitMode>(
@@ -104,11 +108,6 @@ export function ScoreStaffPanel({
   const handleChangeClefMode = (next: ClefMode) => {
     setClefMode(next);
     writeStoredClefMode(next);
-  };
-
-  const handleToggleLabels = (next: boolean) => {
-    setShowLabels(next);
-    writeStoredShowNoteLabels(next);
   };
 
   const pressedList = useMemo(
@@ -380,18 +379,6 @@ export function ScoreStaffPanel({
               </Switch>
             </label>
 
-            <label className="inline-flex cursor-pointer select-none items-center gap-1.5 pl-1 text-[11px] text-stone-400">
-              <span>Etiquetas</span>
-              <Switch
-                checked={showLabels}
-                onCheckedChange={handleToggleLabels}
-                aria-label="Mostrar etiquetas de notas"
-                className="relative inline-flex h-4 w-8 shrink-0 items-center rounded-full border border-stone-700 bg-stone-900 transition-colors data-[checked]:border-amber-400/50 data-[checked]:bg-amber-400/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
-              >
-                <SwitchThumb className="block h-3 w-3 translate-x-0.5 rounded-full bg-stone-400 transition-transform data-[checked]:translate-x-4 data-[checked]:bg-amber-300" />
-              </Switch>
-            </label>
-
             {replayNotes && replayNotes.length > 0 && (
               <>
                 <label className="inline-flex cursor-pointer select-none items-center gap-1.5 pl-1 text-[11px] text-amber-200">
@@ -454,8 +441,166 @@ export function ScoreStaffPanel({
                 </Popover>
               </>
             )}
+
+            {loadedScore && (
+              <>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".mid,.midi,.musicxml,.xml,.mxl"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (file) {
+                      void loadedScore.loadFile(file);
+                    }
+                  }}
+                />
+                <Button
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={loadedScore.isLoading}
+                  aria-label="Cargar partitura MIDI o MusicXML"
+                  className="inline-flex h-6 items-center gap-1 rounded-lg border border-stone-700/80 bg-stone-900/80 px-2 text-[11px] font-medium text-stone-200 transition-colors hover:border-amber-400/40 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+                >
+                  <FolderOpen className="h-3 w-3 text-amber-300" aria-hidden="true" />
+                  {loadedScore.isLoading ? 'Cargando...' : 'Cargar'}
+                </Button>
+              </>
+            )}
           </div>
         </div>
+
+        {loadedScore?.score && (
+          <div
+            data-testid="loaded-score-bar"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/25 bg-amber-400/[0.06] px-2.5 py-1.5 text-[11px]"
+          >
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="max-w-[160px] truncate font-semibold text-amber-200">
+                {loadedScore.score.title}
+              </span>
+              <span className="shrink-0 text-[10px] text-stone-400 tabular-nums">
+                {loadedScore.score.measures.length} comp. · {loadedScore.score.timeSignature}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <ToggleGroup
+                value={[loadedScore.handFilter]}
+                onValueChange={(vals) => {
+                  const next = vals[0];
+                  if (next === 'both' || next === 'right' || next === 'left') {
+                    loadedScore.setHandFilter(next);
+                  }
+                }}
+                deselectable={false}
+                aria-label="Filtro de mano de la partitura"
+                className="inline-flex items-center rounded-lg border border-stone-800 bg-stone-950/75 p-0.5"
+              >
+                <Toggle
+                  value="both"
+                  className="rounded-md px-1.5 py-0.5 text-[10px] font-medium text-stone-400 data-[pressed]:bg-amber-400/20 data-[pressed]:text-amber-200"
+                >
+                  Ambas
+                </Toggle>
+                <Toggle
+                  value="right"
+                  className="rounded-md px-1.5 py-0.5 text-[10px] font-medium text-stone-400 data-[pressed]:bg-amber-400/20 data-[pressed]:text-amber-200"
+                >
+                  MD
+                </Toggle>
+                <Toggle
+                  value="left"
+                  className="rounded-md px-1.5 py-0.5 text-[10px] font-medium text-stone-400 data-[pressed]:bg-amber-400/20 data-[pressed]:text-amber-200"
+                >
+                  MI
+                </Toggle>
+              </ToggleGroup>
+
+              <Button
+                onClick={() =>
+                  loadedScore.setPracticeMode(
+                    loadedScore.practiceMode === 'wait' ? 'off' : 'wait'
+                  )
+                }
+                aria-label={
+                  loadedScore.practiceMode === 'wait'
+                    ? 'Salir de modo Espera'
+                    : 'Activar modo Espera'
+                }
+                className={cn(
+                  'inline-flex h-6 items-center gap-1 rounded-lg border px-2 text-[10px] font-medium transition-colors',
+                  loadedScore.practiceMode === 'wait'
+                    ? 'border-emerald-400/45 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                    : 'border-stone-700/80 bg-stone-900/80 text-stone-300 hover:border-emerald-400/35 hover:text-emerald-200'
+                )}
+              >
+                {loadedScore.practiceMode === 'wait' ? 'Espera ON' : 'Espera'}
+              </Button>
+
+              {(loadedScore.practiceMode === 'wait' ||
+                loadedScore.practiceSummary.hitCount > 0 ||
+                loadedScore.practiceSummary.wrongCount > 0) && (
+                <span
+                  data-testid="score-practice-accuracy"
+                  className={cn(
+                    'rounded-md border px-1.5 py-0.5 text-[10px] font-semibold tabular-nums',
+                    loadedScore.lastWrongMidi !== null
+                      ? 'border-rose-400/45 bg-rose-500/15 text-rose-200'
+                      : 'border-stone-800 bg-stone-950/70 text-emerald-300'
+                  )}
+                >
+                  {loadedScore.lastWrongMidi !== null
+                    ? `Error`
+                    : `${loadedScore.practiceSummary.accuracyPct}%`}
+                  {loadedScore.practiceSummary.wrongCount > 0
+                    ? ` · ${loadedScore.practiceSummary.wrongCount} err`
+                    : ''}
+                </span>
+              )}
+
+              <Button
+                onClick={() =>
+                  loadedScore.isAuditioning
+                    ? loadedScore.stopAudition()
+                    : loadedScore.startAudition(bpm)
+                }
+                aria-label={
+                  loadedScore.isAuditioning
+                    ? 'Detener reproducción de partitura'
+                    : 'Escuchar partitura en el piano'
+                }
+                className={cn(
+                  'inline-flex h-6 items-center gap-1 rounded-lg border px-2 text-[10px] font-medium transition-colors',
+                  loadedScore.isAuditioning
+                    ? 'border-red-400/40 bg-red-500/15 text-red-200 hover:bg-red-500/25'
+                    : 'border-amber-400/35 bg-amber-400/15 text-amber-200 hover:bg-amber-400/25'
+                )}
+              >
+                {loadedScore.isAuditioning ? (
+                  <>
+                    <Square className="h-2.5 w-2.5" aria-hidden="true" />
+                    Parar
+                  </>
+                ) : (
+                  <>
+                    <Play className="h-2.5 w-2.5" aria-hidden="true" />
+                    Escuchar
+                  </>
+                )}
+              </Button>
+
+              <Button
+                onClick={loadedScore.clearScore}
+                aria-label="Cerrar partitura cargada"
+                className="flex h-6 w-6 items-center justify-center rounded-lg border border-stone-800 text-stone-400 hover:border-red-400/40 hover:text-red-200"
+              >
+                <X className="h-3 w-3" aria-hidden="true" />
+              </Button>
+            </div>
+          </div>
+        )}
 
         <div className="flex h-6 items-center justify-between gap-2 overflow-hidden">
           <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden whitespace-nowrap text-[11px]">
@@ -496,10 +641,25 @@ export function ScoreStaffPanel({
       <div
         className={cn(
           'flex min-h-0 items-center justify-center rounded-2xl border border-stone-800/80 bg-stone-950/65 px-2 py-2',
-          compact ? 'h-[176px] flex-none' : 'flex-1'
+          compact ? 'h-[192px] flex-none' : 'flex-1'
         )}
       >
-        {showReplayScore && replayNotes && replayNotes.length > 0 ? (
+        {loadedScore?.score ? (
+          <InteractiveScoreView
+            score={loadedScore.score}
+            handFilter={loadedScore.handFilter}
+            keySignature={keySignature}
+            handSplitMode={handSplitMode}
+            accidental={accidental}
+            keepInStaff={keepInStaff}
+            activeColumnIndex={loadedScore.activeColumnIndex}
+            noteResults={loadedScore.noteResults}
+            isAnimatingPlayhead={loadedScore.isAuditioning}
+            playheadBeatsGetterRef={loadedScore.playheadBeatsGetterRef}
+            onSelectColumn={loadedScore.setActiveColumnIndex}
+            compact={compact}
+          />
+        ) : showReplayScore && replayNotes && replayNotes.length > 0 ? (
           <ReplayScoreStrip
             notes={replayNotes}
             keySignature={keySignature}
@@ -519,24 +679,6 @@ export function ScoreStaffPanel({
           />
         )}
       </div>
-
-      {showLabels && (
-        <div
-          data-testid="score-note-labels"
-          className="flex h-5 items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap text-xs font-medium tabular-nums text-stone-300"
-        >
-          {noteLabels.length > 0 ? (
-            noteLabels.map((label, idx) => (
-              <span key={`${label}-${idx}`} className="inline-flex shrink-0 items-center gap-1.5">
-                {idx > 0 && <span className="text-stone-600">·</span>}
-                <span>{label}</span>
-              </span>
-            ))
-          ) : (
-            <span className="text-stone-600">—</span>
-          )}
-        </div>
-      )}
     </div>
   );
 }

@@ -18,6 +18,7 @@ import type {
   RhythmSessionStats,
 } from '@/lib/rhythmEval';
 import type { TimelineBeat, TimelineNote } from '@/lib/rhythmTimeline';
+import type { LoadedScoreControls } from '@/hooks/useLoadedScore';
 import type { MidiDynamicsSummary } from '@/lib/midiDynamics';
 import type { StumbleSummary } from '@/lib/stumbles';
 import type { UseMidiInputResult } from '@/hooks/useMidiInput';
@@ -60,6 +61,8 @@ interface MidiPracticeCardProps {
   cvThresholdPct?: number;
   legatoTargetMs?: number;
   onResetStumbles?: () => void;
+  loadedScore?: LoadedScoreControls;
+  bpm?: number;
 }
 
 type MidiCardView = 'keyboard' | 'score' | 'both';
@@ -103,6 +106,8 @@ export function MidiPracticeCard({
   cvThresholdPct = 20,
   legatoTargetMs = 0,
   onResetStumbles,
+  loadedScore,
+  bpm = 120,
 }: MidiPracticeCardProps) {
   const pressedNotes = Object.entries(midi.keyboard.pressedNotes)
     .map(([note, velocity]) => ({ note: Number(note), velocity }))
@@ -438,6 +443,8 @@ export function MidiPracticeCard({
                     bleLattice={isBleConnected}
                     replayNotes={replay?.replayNotes}
                     replayOffsetMs={replay?.replayOffsetMs}
+                    loadedScore={loadedScore}
+                    bpm={bpm}
                     compact
                   />
                 </div>

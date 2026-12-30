@@ -47,7 +47,9 @@ import {
 } from '@/lib/staffNotation';
 import { useCardLayout } from '@/hooks/useCardLayout';
 import { useMetronomeEngine } from '@/hooks/useMetronomeEngine';
+import { useLoadedScore } from '@/hooks/useLoadedScore';
 import { useMidiInput } from '@/hooks/useMidiInput';
+import { nearestMaelzelBpm } from '@/lib/scoreTypes';
 import { useMidiLatencyCalibration } from '@/hooks/useMidiLatencyCalibration';
 import { useMidiRetrospectiveReplay } from '@/hooks/useMidiRetrospectiveReplay';
 import { useMidiRhythmEval } from '@/hooks/useMidiRhythmEval';
@@ -319,6 +321,8 @@ function App() {
 
   const calibrationOnsetRef = useRef<(timestamp: number) => boolean>(() => false);
   const replayIsPlayingRef = useRef(false);
+  const auditionIsPlayingRef = useRef(false);
+  const practiceNoteOnRef = useRef<(midi: number) => boolean>(() => false);
   const replayRecordRef = useRef<
     (event: import('@/lib/midi').MidiEvent, rhythm?: import('@/lib/rhythmEval').RhythmEvaluation | null) => void
   >(() => {});
@@ -336,7 +340,7 @@ function App() {
 
   const midi = useMidiInput({
     onMidiEvent: (event) => {
-      if (replayIsPlayingRef.current) return;
+      if (replayIsPlayingRef.current || auditionIsPlayingRef.current) return;
       midiStumblesRecordRef.current(
         event,
         playingRef.current ? currentBpmRef.current : null,
@@ -347,6 +351,7 @@ function App() {
         return;
       }
       if (calibrationOnsetRef.current(event.timestamp)) return;
+      practiceNoteOnRef.current(event.note);
       if (!playingRef.current) {
         replayRecordRef.current(event);
         return;
@@ -472,6 +477,38 @@ function App() {
     }
   }, [midi.lastDisconnectReason]);
 
+  const loadedScore = useLoadedScore({
+    sendFramesFallback: midi.sendRawFrames,
+    onVisualEvent: (data) => {
+      const parsed = parseMidiMessage(data, performance.now());
+      if (parsed) midi.applyVisualEvent?.(parsed);
+    },
+    onPlaybackEnd: () => {
+      midi.panic();
+    },
+    onScoreLoaded: (score) => {
+      const targetBpm = nearestMaelzelBpm(score.suggestedBpm);
+      if (!playingRef.current) {
+        changeBpm(targetBpm);
+      }
+      toast.success(`Partitura cargada: ${score.title}`, {
+        description: `${score.measures.length} compases · ${score.timeSignature} · ${score.notes.length} notas · ${targetBpm} BPM`,
+        duration: 5000,
+      });
+    },
+    onLoadError: (message) => {
+      toast.error('No se pudo cargar la partitura', {
+        description: message,
+        duration: 6000,
+      });
+    },
+  });
+
+  useEffect(() => {
+    auditionIsPlayingRef.current = loadedScore.isAuditioning;
+    practiceNoteOnRef.current = loadedScore.handlePracticeNoteOn;
+  }, [loadedScore.isAuditioning, loadedScore.handlePracticeNoteOn]);
+
   useEffect(() => {
     replayIsPlayingRef.current = midiReplay.isReplaying;
     replayRecordRef.current = midiReplay.recordEvent;
@@ -554,12 +591,14 @@ function App() {
     studioPanels,
     studioPreset,
     minimizedStudioPanels,
+    metronomeMinimized,
     pianoDockCollapsed,
     pianoDockSize,
     isFullscreen,
     fullscreenSupported,
     handleChangeWorkspaceMode,
     handleToggleMinimizeStudioPanel,
+    handleToggleMetronomeMinimized,
     handleReorderMinimizedStudioPanels,
     handleSelectStudioPreset,
     handleToggleStudioPanel,
@@ -802,6 +841,8 @@ function App() {
           minimizedPanels={minimizedStudioPanels}
           onToggleMinimizePanel={handleToggleMinimizeStudioPanel}
           onReorderMinimizedPanels={handleReorderMinimizedStudioPanels}
+          metronomeMinimized={metronomeMinimized}
+          onToggleMetronomeMinimize={handleToggleMetronomeMinimized}
           borderGlowEnabled={borderGlowEnabled}
           topBar={{
             workspaceMode,
@@ -935,7 +976,27 @@ function App() {
           }}
           panels={{
             metronome:
-              studioPreset === 'focus' ? (
+              metronomeMinimized ? (
+                <MetronomePanel
+                  bpm={bpm}
+                  timeSignature={timeSignature}
+                  activeBeat={activeBeat}
+                  beatAccents={beatAccents}
+                  gapPattern={gapPattern}
+                  isGapActive={isGapActive}
+                  isPlaying={isPlaying}
+                  isMuted={isMuted}
+                  onPlayStop={handlePlayStop}
+                  onCycleTimeSignature={handleCycleTimeSignature}
+                  onCycleBeatAccent={handleCycleBeatAccent}
+                  onCycleGapPattern={handleCycleGapPattern}
+                  onTapTempo={handleTapTempo}
+                  onToggleMute={toggleMute}
+                  onStepScale={stepScale}
+                  onChangeBpm={changeBpm}
+                  minimized
+                />
+              ) : studioPreset === 'focus' ? (
                 <MetronomePanel
                   bpm={bpm}
                   timeSignature={timeSignature}
@@ -996,6 +1057,8 @@ function App() {
                   bleLattice={Boolean(midi.isBluetoothPort || midi.isBleLattice)}
                   replayNotes={midiReplay.replayNotes}
                   replayOffsetMs={midiReplay.replayOffsetMs}
+                  loadedScore={loadedScore}
+                  bpm={bpm}
                 />
               </Suspense>
             ),
@@ -1167,6 +1230,7 @@ function App() {
           midiCvThresholdPct={midiCvThresholdPct}
           midiLegatoTargetMs={midiLegatoTargetMs}
           onResetMidiStumbles={midiStumbles.reset}
+          loadedScore={loadedScore}
           soundDrawerOpen={soundDrawerOpen}
           onToggleSoundDrawer={() => setSoundDrawerOpen((prev) => !prev)}
           pianoViewport={pianoViewport}

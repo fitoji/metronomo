@@ -27,6 +27,7 @@ import { TempoPresets } from '@/components/TempoPresets';
 import type { GapPattern } from '@/lib/beatPatterns';
 import type { useCardLayout } from '@/hooks/useCardLayout';
 import type { useMidiInput } from '@/hooks/useMidiInput';
+import type { LoadedScoreControls } from '@/hooks/useLoadedScore';
 import type { MidiLatencyCalibrationState } from '@/hooks/useMidiLatencyCalibration';
 import type { MidiReplayControls } from '@/components/MidiPracticeCard';
 import type { MidiDynamicsSummary } from '@/lib/midiDynamics';
@@ -137,6 +138,7 @@ interface FreeModeCanvasProps {
   midiCvThresholdPct?: number;
   midiLegatoTargetMs?: number;
   onResetMidiStumbles?: () => void;
+  loadedScore?: LoadedScoreControls;
   soundDrawerOpen: boolean;
   onToggleSoundDrawer: () => void;
   pianoViewport: ReturnType<typeof usePianoViewport>;
@@ -228,6 +230,7 @@ export function FreeModeCanvas({
   midiCvThresholdPct,
   midiLegatoTargetMs,
   onResetMidiStumbles,
+  loadedScore,
   soundDrawerOpen,
   onToggleSoundDrawer,
   pianoViewport,
@@ -598,6 +601,8 @@ export function FreeModeCanvas({
                 cvThresholdPct={midiCvThresholdPct}
                 legatoTargetMs={midiLegatoTargetMs}
                 onResetStumbles={onResetMidiStumbles}
+                loadedScore={loadedScore}
+                bpm={bpm}
                 onOpenSoundDrawer={onToggleSoundDrawer}
                 isSoundDrawerOpen={soundDrawerOpen}
                 onDockToStudio={layout.isDesktop ? onEnterStudioMode : undefined}
