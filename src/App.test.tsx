@@ -834,6 +834,30 @@ test('cards can be minimized into compact widgets and expanded back', async () =
   expect(screen.getByRole('button', { name: 'Largo 50 BPM' })).toBeTruthy();
 });
 
+test('metronome can be minimized into a vertical widget in studio mode', async () => {
+  window.localStorage.setItem('metronomo:workspace-mode:v1', 'studio');
+  const user = userEvent.setup();
+  render(<App />);
+
+  const minimize = await screen.findByRole('button', { name: 'Minimizar Metrónomo' });
+  await user.click(minimize);
+
+  expect(await screen.findByTestId('metronome-rail')).toBeTruthy();
+  expect(screen.getByTestId('studio-metronome-rail')).toBeTruthy();
+  expect(screen.queryByTestId('beat-indicators')).toBeNull();
+  expect(screen.queryByTestId('gap-trainer-button')).toBeNull();
+  expect(screen.queryByTestId('time-signature-button')).toBeNull();
+  expect(screen.queryByTestId('tap-tempo-button')).toBeNull();
+  expect(screen.queryByTestId('tempo-presets-section')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Iniciar metrónomo' })).toBeTruthy();
+  expect(window.localStorage.getItem('metronomo:studio-metronome-minimized:v1')).toBe('1');
+
+  await user.click(screen.getByRole('button', { name: 'Expandir Metrónomo' }));
+  expect(await screen.findByTestId('beat-indicators')).toBeTruthy();
+  expect(screen.queryByTestId('metronome-rail')).toBeNull();
+  expect(window.localStorage.getItem('metronomo:studio-metronome-minimized:v1')).toBe('0');
+});
+
 test('bottom toolbar buttons can be dragged to reorder and persist order', async () => {
   const OriginalPointerEvent = globalThis.PointerEvent;
   if (!OriginalPointerEvent) {

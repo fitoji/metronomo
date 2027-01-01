@@ -5,7 +5,7 @@ import {
   ResizableHandle,
   ResizablePanel,
 } from '@ui-sdk/react/resizable';
-import { Minimize2 } from 'lucide-react';
+import { Maximize2, Minimize2 } from 'lucide-react';
 import { CardSurface } from '@/components/CardSurface';
 import { PianoDock, type PianoDockProps } from '@/components/PianoDock';
 import { StudioMinimizedDock } from '@/components/StudioMinimizedDock';
@@ -100,6 +100,8 @@ export interface StudioWorkspaceProps {
     overId: StudioMinimizablePanelId
   ) => void;
   minimizedContent?: Partial<Record<StudioMinimizablePanelId, ReactNode>>;
+  metronomeMinimized?: boolean;
+  onToggleMetronomeMinimize?: () => void;
   borderGlowEnabled: boolean;
   panels: Record<StudioPanelId, ReactNode>;
 }
@@ -112,17 +114,23 @@ export function StudioWorkspace({
   onToggleMinimizePanel,
   onReorderMinimizedPanels,
   minimizedContent,
+  metronomeMinimized = false,
+  onToggleMetronomeMinimize,
   borderGlowEnabled,
   panels,
 }: StudioWorkspaceProps) {
   const activeSet = new Set(activePanels);
   const orderedActive = STUDIO_PANEL_ORDER.filter((id) => activeSet.has(id));
-  const orderedSet = new Set(orderedActive);
-  const activeMinimized = minimizedPanels.filter((id) => orderedSet.has(id));
+  const showMetronomeRail = metronomeMinimized && orderedActive.includes('metronome');
+  const layoutActive = showMetronomeRail
+    ? orderedActive.filter((id) => id !== 'metronome')
+    : orderedActive;
+  const layoutActiveSet = new Set(layoutActive);
+  const activeMinimized = minimizedPanels.filter((id) => layoutActiveSet.has(id));
   const minimizedSet = new Set(activeMinimized);
 
-  const mainActive = orderedActive.filter((id) => !isMinimizable(id));
-  const sideExpanded = orderedActive.filter(
+  const mainActive = layoutActive.filter((id) => !isMinimizable(id));
+  const sideExpanded = layoutActive.filter(
     (id): id is StudioMinimizablePanelId => isMinimizable(id) && !minimizedSet.has(id)
   );
   const hasMinimizedDock =
@@ -134,10 +142,10 @@ export function StudioWorkspace({
   const useGroupedSideColumn = hasMinimizedDock;
   const slotIds: string[] = useGroupedSideColumn
     ? [...mainActive, 'side-area']
-    : [...orderedActive];
+    : [...layoutActive];
   const slotCount = slotIds.length;
 
-  const isOnlyScore = slotCount === 1 && slotIds[0] === 'score';
+  const isOnlyScore = !showMetronomeRail && slotCount === 1 && slotIds[0] === 'score';
   const isFocusLayout =
     topBar.activePreset === 'focus' &&
     slotCount === 2 &&
@@ -154,30 +162,68 @@ export function StudioWorkspace({
     pianoDock.dockSize
   );
 
-  const panelKey = `${topBar.activePreset ?? 'custom'}:${slotIds.join(',')}`;
+  const panelKey = `${topBar.activePreset ?? 'custom'}:${showMetronomeRail ? 'metronome-rail:' : ''}${slotIds.join(',')}`;
   const defaultSizes =
-    readStoredPanelSizes(panelKey, slotCount) ??
-    getDefaultPanelSizes(slotIds, isFocusLayout, isReadingPair);
+    slotCount > 0
+      ? readStoredPanelSizes(panelKey, slotCount) ??
+        getDefaultPanelSizes(slotIds, isFocusLayout, isReadingPair)
+      : [];
 
-  const renderPanelSection = (panelId: StudioPanelId) => (
-    <section
-      data-testid={`studio-panel-${panelId}`}
-      className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto"
-    >
-      {isMinimizable(panelId) && onToggleMinimizePanel && (
-        <Button
-          type="button"
-          onClick={() => onToggleMinimizePanel(panelId)}
-          aria-label={`Minimizar ${STUDIO_PANEL_LABELS[panelId]}`}
-          title={`Minimizar ${STUDIO_PANEL_LABELS[panelId]}`}
-          className="absolute right-2 top-2 z-20 flex h-7 w-7 items-center justify-center rounded-lg border border-stone-800/80 bg-stone-950/85 text-stone-400 backdrop-blur-sm transition-colors hover:border-amber-400/40 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+  const renderPanelSection = (panelId: StudioPanelId) => {
+    const isMetronomePanel = panelId === 'metronome';
+    const showMetronomeToggle = isMetronomePanel && Boolean(onToggleMetronomeMinimize);
+    const toggleLabel = isMetronomePanel
+      ? metronomeMinimized
+        ? 'Expandir Metrónomo'
+        : 'Minimizar Metrónomo'
+      : `Minimizar ${STUDIO_PANEL_LABELS[panelId]}`;
+
+    return (
+      <section
+        data-testid={`studio-panel-${panelId}`}
+        className={cn(
+          'relative flex min-h-0 min-w-0 flex-1 flex-col',
+          isMetronomePanel ? 'overflow-hidden' : 'overflow-y-auto'
+        )}
+      >
+        {showMetronomeToggle && (
+          <div className="flex h-8 shrink-0 items-center justify-end px-2 pt-1">
+            <Button
+              type="button"
+              onClick={onToggleMetronomeMinimize}
+              aria-label={metronomeMinimized ? 'Expandir Metrónomo' : 'Minimizar Metrónomo'}
+              title={metronomeMinimized ? 'Expandir metrónomo' : 'Minimizar metrónomo'}
+              className="flex h-7 w-7 items-center justify-center rounded-lg border border-stone-800/80 bg-stone-950/85 text-stone-400 backdrop-blur-sm transition-colors hover:border-amber-400/40 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+            >
+              {metronomeMinimized ? (
+                <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+            </Button>
+          </div>
+        )}
+        {isMinimizable(panelId) && onToggleMinimizePanel && (
+          <Button
+            type="button"
+            onClick={() => onToggleMinimizePanel(panelId)}
+            aria-label={toggleLabel}
+            title={toggleLabel}
+            className="absolute right-2 top-2 z-20 flex h-7 w-7 items-center justify-center rounded-lg border border-stone-800/80 bg-stone-950/85 text-stone-400 backdrop-blur-sm transition-colors hover:border-amber-400/40 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+          >
+            <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
+          </Button>
+        )}
+        <div
+          className={cn(
+            isMetronomePanel ? 'flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto' : 'contents'
+          )}
         >
-          <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
-        </Button>
-      )}
-      {panels[panelId]}
-    </section>
-  );
+          {panels[panelId]}
+        </div>
+      </section>
+    );
+  };
 
   const renderSideArea = () => (
     <div
@@ -242,39 +288,51 @@ export function StudioWorkspace({
           glowIntensity={0.5}
           className={cn(
             'mx-auto flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-[#191613]/92 backdrop-blur-md lg:h-full',
-            isOnlyScore && 'max-w-3xl',
-            slotCount === 1 && !isOnlyScore && 'max-w-md'
+            !showMetronomeRail && isOnlyScore && 'max-w-3xl',
+            !showMetronomeRail && slotCount === 1 && !isOnlyScore && 'max-w-md'
           )}
         >
-          {slotCount <= 1 ? (
-            renderSlot(slotIds[0])
-          ) : (
-            <Resizable
-              key={panelKey}
-              orientation="horizontal"
-              defaultLayout={defaultSizes}
-              onLayoutChange={(next) => writeStoredPanelSizes(panelKey, next)}
-              className="flex min-h-0 w-full flex-1 items-stretch"
-            >
-              {slotIds.map((slotId, idx) => (
-                <Fragment key={slotId}>
-                  {idx > 0 && (
-                    <ResizableHandle
-                      aria-label={`Ajustar tamaño entre ${getSlotLabel(slotIds[idx - 1])} y ${getSlotLabel(slotId)}`}
-                      className={HANDLE_CLASS}
-                    />
-                  )}
-                  <ResizablePanel
-                    id={slotId}
-                    minSize={slotId === 'side-area' ? 20 : PANEL_MIN_SIZE[slotId as StudioPanelId]}
-                    className="flex min-h-0 min-w-0 flex-col overflow-hidden"
-                  >
-                    {renderSlot(slotId)}
-                  </ResizablePanel>
-                </Fragment>
-              ))}
-            </Resizable>
-          )}
+          <div className="flex min-h-0 w-full flex-1 items-stretch">
+            {showMetronomeRail && (
+              <div
+                data-testid="studio-metronome-rail"
+                className="flex w-20 shrink-0 flex-col border-r border-stone-800/80"
+              >
+                {renderPanelSection('metronome')}
+              </div>
+            )}
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+              {slotCount === 0 ? null : slotCount === 1 ? (
+                renderSlot(slotIds[0])
+              ) : (
+                <Resizable
+                  key={panelKey}
+                  orientation="horizontal"
+                  defaultLayout={defaultSizes}
+                  onLayoutChange={(next) => writeStoredPanelSizes(panelKey, next)}
+                  className="flex min-h-0 w-full flex-1 items-stretch"
+                >
+                  {slotIds.map((slotId, idx) => (
+                    <Fragment key={slotId}>
+                      {idx > 0 && (
+                        <ResizableHandle
+                          aria-label={`Ajustar tamaño entre ${getSlotLabel(slotIds[idx - 1])} y ${getSlotLabel(slotId)}`}
+                          className={HANDLE_CLASS}
+                        />
+                      )}
+                      <ResizablePanel
+                        id={slotId}
+                        minSize={slotId === 'side-area' ? 20 : PANEL_MIN_SIZE[slotId as StudioPanelId]}
+                        className="flex min-h-0 min-w-0 flex-col overflow-hidden"
+                      >
+                        {renderSlot(slotId)}
+                      </ResizablePanel>
+                    </Fragment>
+                  ))}
+                </Resizable>
+              )}
+            </div>
+          </div>
         </CardSurface>
       </div>
 

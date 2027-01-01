@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   matchStudioPreset,
   normalizeStudioPanels,
+  readStoredMetronomeMinimized,
   readStoredPianoCollapsed,
   readStoredPianoDockSize,
   readStoredStudioMinimized,
@@ -9,6 +10,7 @@ import {
   readStoredStudioPreset,
   readStoredWorkspaceMode,
   STUDIO_PRESETS,
+  writeStoredMetronomeMinimized,
   writeStoredPianoCollapsed,
   writeStoredPianoDockSize,
   writeStoredStudioMinimized,
@@ -28,6 +30,9 @@ export function useStudioWorkspaceState(isDesktop: boolean) {
   const [studioPreset, setStudioPreset] = useState<StudioPresetId | null>(readStoredStudioPreset);
   const [minimizedStudioPanels, setMinimizedStudioPanels] = useState<StudioMinimizablePanelId[]>(
     readStoredStudioMinimized
+  );
+  const [metronomeMinimized, setMetronomeMinimized] = useState<boolean>(
+    readStoredMetronomeMinimized
   );
   const [pianoDockCollapsed, setPianoDockCollapsed] = useState<boolean>(readStoredPianoCollapsed);
   const [pianoDockSize, setPianoDockSize] = useState<PianoDockSize>(readStoredPianoDockSize);
@@ -53,6 +58,14 @@ export function useStudioWorkspaceState(isDesktop: boolean) {
     },
     [minimizedStudioPanels]
   );
+
+  const handleToggleMetronomeMinimized = useCallback(() => {
+    setMetronomeMinimized((prev) => {
+      const next = !prev;
+      writeStoredMetronomeMinimized(next);
+      return next;
+    });
+  }, []);
 
   const handleReorderMinimizedStudioPanels = useCallback(
     (activeId: StudioMinimizablePanelId, overId: StudioMinimizablePanelId) => {
@@ -153,12 +166,14 @@ export function useStudioWorkspaceState(isDesktop: boolean) {
     studioPanels,
     studioPreset,
     minimizedStudioPanels,
+    metronomeMinimized,
     pianoDockCollapsed,
     pianoDockSize,
     isFullscreen,
     fullscreenSupported,
     handleChangeWorkspaceMode,
     handleToggleMinimizeStudioPanel,
+    handleToggleMetronomeMinimized,
     handleReorderMinimizedStudioPanels,
     handleSelectStudioPreset,
     handleToggleStudioPanel,

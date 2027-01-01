@@ -2,11 +2,13 @@ import { beforeEach, describe, expect, test } from 'vitest';
 import {
   matchStudioPreset,
   normalizeStudioPanels,
+  readStoredMetronomeMinimized,
   readStoredPianoCollapsed,
   readStoredPianoDockSize,
   readStoredStudioPanels,
   readStoredStudioPreset,
   readStoredWorkspaceMode,
+  writeStoredMetronomeMinimized,
   writeStoredPianoCollapsed,
   writeStoredPianoDockSize,
   writeStoredStudioPanels,
@@ -57,5 +59,11 @@ describe('workspace helpers', () => {
     expect(readStoredPianoDockSize()).toBe('md');
     writeStoredPianoDockSize('lg');
     expect(readStoredPianoDockSize()).toBe('lg');
+
+    expect(readStoredMetronomeMinimized()).toBe(false);
+    writeStoredMetronomeMinimized(true);
+    expect(readStoredMetronomeMinimized()).toBe(true);
+    writeStoredMetronomeMinimized(false);
+    expect(readStoredMetronomeMinimized()).toBe(false);
   });
 });

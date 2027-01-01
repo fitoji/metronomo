@@ -8,6 +8,8 @@ export const WORKSPACE_MODE_STORAGE_KEY = 'metronomo:workspace-mode:v1';
 export const STUDIO_PANELS_STORAGE_KEY = 'metronomo:studio-panels:v1';
 export const STUDIO_PRESET_STORAGE_KEY = 'metronomo:studio-preset:v1';
 export const STUDIO_MINIMIZED_STORAGE_KEY = 'metronomo:studio-minimized:v1';
+export const STUDIO_METRONOME_MINIMIZED_STORAGE_KEY =
+  'metronomo:studio-metronome-minimized:v1';
 export const PIANO_COLLAPSED_STORAGE_KEY = 'metronomo:studio-piano-collapsed:v1';
 export const PIANO_HEIGHT_STORAGE_KEY = 'metronomo:studio-piano-height:v1';
 
@@ -178,6 +180,25 @@ export function readStoredStudioMinimized(): StudioMinimizablePanelId[] {
 export function writeStoredStudioMinimized(panels: readonly StudioMinimizablePanelId[]): void {
   try {
     window.localStorage.setItem(STUDIO_MINIMIZED_STORAGE_KEY, JSON.stringify(panels));
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+export function readStoredMetronomeMinimized(): boolean {
+  try {
+    return window.localStorage.getItem(STUDIO_METRONOME_MINIMIZED_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function writeStoredMetronomeMinimized(minimized: boolean): void {
+  try {
+    window.localStorage.setItem(
+      STUDIO_METRONOME_MINIMIZED_STORAGE_KEY,
+      minimized ? '1' : '0'
+    );
   } catch {
     // Ignore storage errors.
   }

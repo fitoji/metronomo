@@ -28,7 +28,6 @@ export const HAND_SPLIT_MIDI: Record<'C4' | 'E4', number> = {
 
 export const SCORE_ACCIDENTALS_STORAGE_KEY = 'metronomo:score-accidentals:v1';
 export const SCORE_CLEF_MODE_STORAGE_KEY = 'metronomo:score-clef-mode:v1';
-export const SCORE_SHOW_LABELS_STORAGE_KEY = 'metronomo:score-show-labels:v1';
 export const SCORE_KEEP_IN_STAFF_STORAGE_KEY = 'metronomo:score-keep-in-staff:v1';
 export const SCORE_HAND_SPLIT_STORAGE_KEY = 'metronomo:score-hand-split:v1';
 export const SCORE_KEY_SIGNATURE_STORAGE_KEY = 'metronomo:score-key-signature:v1';
@@ -495,22 +494,6 @@ export function readStoredClefMode(): ClefMode {
 export function writeStoredClefMode(mode: ClefMode): void {
   try {
     window.localStorage.setItem(SCORE_CLEF_MODE_STORAGE_KEY, mode);
-  } catch {
-    // Ignore storage errors.
-  }
-}
-
-export function readStoredShowNoteLabels(): boolean {
-  try {
-    return window.localStorage.getItem(SCORE_SHOW_LABELS_STORAGE_KEY) !== '0';
-  } catch {
-    return true;
-  }
-}
-
-export function writeStoredShowNoteLabels(show: boolean): void {
-  try {
-    window.localStorage.setItem(SCORE_SHOW_LABELS_STORAGE_KEY, show ? '1' : '0');
   } catch {
     // Ignore storage errors.
   }

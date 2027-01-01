@@ -203,4 +203,62 @@ describe('StudioWorkspace', () => {
     await user.click(screen.getByRole('button', { name: 'Expandir Pomodoro' }));
     expect(onToggleMinimizePanel).toHaveBeenCalledWith('pomodoro');
   });
+
+  test('minimized metronome renders as a narrow rail beside the remaining panels', async () => {
+    const user = userEvent.setup();
+    const onToggleMetronomeMinimize = vi.fn();
+
+    render(
+      <StudioWorkspace
+        activePanels={['metronome', 'score']}
+        metronomeMinimized
+        onToggleMetronomeMinimize={onToggleMetronomeMinimize}
+        borderGlowEnabled={false}
+        topBar={{
+          workspaceMode: 'studio',
+          onChangeWorkspaceMode: vi.fn(),
+          activePreset: 'focus',
+          onSelectPreset: vi.fn(),
+          activePanels: ['metronome', 'score'],
+          onTogglePanel: vi.fn(),
+          isOffline: false,
+          needRefresh: false,
+          onUpdateApp: vi.fn(),
+          canInstall: false,
+          onInstallApp: vi.fn(),
+          fullscreenSupported: false,
+          isFullscreen: false,
+          onToggleFullscreen: vi.fn(),
+          shortcutsSlot: null,
+          settingsSlot: null,
+        }}
+        pianoDock={{
+          midi: createMockMidi(),
+          viewport: createMockViewport(),
+          lastEvaluation: null,
+          dockSize: 'md',
+          onChangeDockSize: vi.fn(),
+          collapsed: false,
+          onToggleCollapsed: vi.fn(),
+          soundDrawerOpen: false,
+          onToggleSoundDrawer: vi.fn(),
+        }}
+        panels={{
+          metronome: <div>Metrónomo mock</div>,
+          score: <div>Atril mock</div>,
+          pomodoro: <div>Pomodoro mock</div>,
+          repertoire: <div>Repertorio mock</div>,
+          sync: <div>Sync mock</div>,
+        }}
+      />
+    );
+
+    expect(screen.getByTestId('studio-metronome-rail')).toBeTruthy();
+    expect(screen.getByTestId('studio-panel-metronome')).toBeTruthy();
+    expect(screen.getByTestId('studio-panel-score')).toBeTruthy();
+    expect(screen.queryByRole('separator')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Expandir Metrónomo' }));
+    expect(onToggleMetronomeMinimize).toHaveBeenCalledTimes(1);
+  });
 });

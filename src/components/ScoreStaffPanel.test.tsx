@@ -9,7 +9,7 @@ describe('ScoreStaffPanel', () => {
     vi.useRealTimers();
   });
 
-  test('renders pressed and sustained notes, toggles sharp/flat, clef mode, and labels', async () => {
+  test('renders pressed and sustained notes, toggles sharp/flat and clef mode', async () => {
     const user = userEvent.setup();
 
     render(
@@ -35,9 +35,10 @@ describe('ScoreStaffPanel', () => {
       document.querySelector('[data-staff-note="51"]')?.getAttribute('data-clef')
     ).toBe('treble');
 
-    expect(screen.getByTestId('score-note-labels')).toBeTruthy();
-    await user.click(screen.getByRole('switch', { name: 'Mostrar etiquetas de notas' }));
     expect(screen.queryByTestId('score-note-labels')).toBeNull();
+    expect(
+      screen.queryByRole('switch', { name: 'Mostrar etiquetas de notas' })
+    ).toBeNull();
   });
 
   test('debounces chord history by 180ms to skip quick arpeggio passing triads', () => {
