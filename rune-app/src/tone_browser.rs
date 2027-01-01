@@ -1,6 +1,6 @@
 use anomaly_rune_ui::surface::{self, SurfaceLevel};
 use anomaly_rune_ui::{Button, ButtonSize, ButtonTone, Paint, StatusPill, Tone};
-use rune::{Color, El, col, el, row, text};
+use rune::{Color, El, ScrollSpec, col, el, row, text};
 
 use crate::roland_tones::{ALL_TONES, TONE_CATEGORY_LABELS, tones_in_category};
 use crate::state::StudioApp;
@@ -115,10 +115,11 @@ pub fn view(s: &StudioApp, p: Paint) -> El {
         )
         .child(cats)
         .child(
-            el().key("tb-grid-wrap")
+            col()
+                .key("tb-grid-wrap")
                 .w_full()
-                .max_h(380.0)
-                .clip_x()
+                .max_h(360.0)
+                .scroll(ScrollSpec { stick_bottom: false })
                 .child(grid),
         );
 

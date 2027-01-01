@@ -321,7 +321,10 @@ fn rhythm_band(s: &StudioApp, p: Paint) -> El {
             .avg_legato_overlap_ms
             .map(|v| format!(" · {:+.0}ms leg", v))
             .unwrap_or_default();
-        format!("vel {:.0}{legato}", dyn_summary.mean_velocity)
+        format!(
+            "vel {:.0} (±{:.0}%){legato}",
+            dyn_summary.mean_velocity, dyn_summary.velocity_cv_pct
+        )
     } else {
         "sin notas".to_string()
     };

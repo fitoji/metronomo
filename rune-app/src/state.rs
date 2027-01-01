@@ -197,10 +197,6 @@ impl View {
             _ => None,
         }
     }
-
-    pub fn label(self) -> &'static str {
-        Self::LABELS[self.index()]
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -496,18 +492,54 @@ impl Default for StudioApp {
             .get("rune_daily_goal_minutes")
             .and_then(|v| v.parse().ok())
             .unwrap_or(60);
+        let initial_bpm: u16 = initial_settings
+            .get("rune_bpm")
+            .and_then(|v| v.parse().ok())
+            .map(|v: u16| v.clamp(BPM_MIN, BPM_MAX))
+            .unwrap_or(120);
+        let initial_dark: Option<bool> = match initial_settings.get("rune_theme").map(String::as_str) {
+            Some("light") => Some(false),
+            Some("system") => None,
+            _ => Some(true),
+        };
+        let initial_volume: f32 = initial_settings
+            .get("rune_volume")
+            .and_then(|v| v.parse().ok())
+            .map(|v: f32| v.clamp(0.0, 1.0))
+            .unwrap_or(0.8);
+        let initial_engine = match initial_settings.get("rune_engine").map(String::as_str) {
+            Some("piano") => MetronomeEngine::Piano,
+            _ => MetronomeEngine::App,
+        };
+        let initial_piano_size = match initial_settings.get("rune_piano_size").map(String::as_str) {
+            Some("compact") => PianoSize::Compact,
+            Some("tall") => PianoSize::Tall,
+            _ => PianoSize::Normal,
+        };
+        let initial_piano_range = match initial_settings.get("rune_piano_range").map(String::as_str) {
+            Some("3oct") => PianoRange::Compact3Oct,
+            Some("88") => PianoRange::Full88,
+            _ => PianoRange::Standard5Oct,
+        };
+        let initial_cal_ms: f64 = initial_settings
+            .get("rune_calibration_ms")
+            .and_then(|v| v.parse().ok())
+            .map(|v: f64| v.clamp(-150.0, 150.0))
+            .unwrap_or(0.0);
+        let mut initial_rhythm = RhythmEvaluator::default();
+        initial_rhythm.calibration_offset_ms = initial_cal_ms;
 
         Self {
             view: View::Practice,
-            dark: Some(true),
-            bpm: 120,
+            dark: initial_dark,
+            bpm: initial_bpm,
             playing: false,
             time_signature: TimeSignature::default(),
             accents: vec![Accent::Accent, Accent::Normal, Accent::Normal, Accent::Normal],
             subdivision: 1,
             gap_pattern: 0,
             sound: MetronomeSound::Click,
-            volume: 0.8,
+            volume: initial_volume,
             muted: false,
             current_beat: None,
             current_bar: 0,
@@ -518,8 +550,8 @@ impl Default for StudioApp {
             timer: PracticeTimer::default(),
             status_notice: None,
             piano_open: false,
-            piano_range: PianoRange::Standard5Oct,
-            piano_size: PianoSize::Normal,
+            piano_range: initial_piano_range,
+            piano_size: initial_piano_size,
             midi_drawer_open: false,
             midi_connected: false,
             midi_inputs: Vec::new(),
@@ -532,7 +564,7 @@ impl Default for StudioApp {
             transport_kind: MidiTransportKind::Unknown,
             midi_notice: None,
             transport_tracker: TimingLatticeTracker::default(),
-            metronome_engine: MetronomeEngine::App,
+            metronome_engine: initial_engine,
             roland_synced: false,
             roland_master_volume: 100,
             roland_key_touch: 3,
@@ -545,7 +577,7 @@ impl Default for StudioApp {
             tone_browser_open: false,
             piano_next_beat_ms: 0.0,
             piano_beat_cursor: 0,
-            rhythm: RhythmEvaluator::default(),
+            rhythm: initial_rhythm,
             replay: MidiReplayBuffer::default(),
             replay_playing: false,
             session_saved_notice: None,
@@ -691,6 +723,38 @@ impl StudioApp {
             None => "system",
         };
         map.insert("rune_theme".to_string(), theme.to_string());
+        map.insert("rune_bpm".to_string(), self.bpm.to_string());
+        map.insert("rune_volume".to_string(), format!("{:.2}", self.volume));
+        map.insert(
+            "rune_calibration_ms".to_string(),
+            format!("{:.0}", self.rhythm.calibration_offset_ms),
+        );
+        map.insert(
+            "rune_engine".to_string(),
+            match self.metronome_engine {
+                MetronomeEngine::App => "app",
+                MetronomeEngine::Piano => "piano",
+            }
+            .to_string(),
+        );
+        map.insert(
+            "rune_piano_size".to_string(),
+            match self.piano_size {
+                PianoSize::Compact => "compact",
+                PianoSize::Normal => "normal",
+                PianoSize::Tall => "tall",
+            }
+            .to_string(),
+        );
+        map.insert(
+            "rune_piano_range".to_string(),
+            match self.piano_range {
+                PianoRange::Compact3Oct => "3oct",
+                PianoRange::Standard5Oct => "5oct",
+                PianoRange::Full88 => "88",
+            }
+            .to_string(),
+        );
         map.insert(
             "rune_daily_goal_minutes".to_string(),
             self.daily_goal_minutes.to_string(),

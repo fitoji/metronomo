@@ -13,31 +13,18 @@ pub const PIANO_METRONOME_TONE_LABELS: [&str; 4] = ["Click", "Elec", "JP", "EN"]
 #[derive(Debug, Clone, Copy)]
 pub struct QuickTone {
     pub label: &'static str,
-    pub msb: u8,
-    pub lsb: u8,
-    pub pc: u8, // 1-based Program Change (as in FP-30X MIDI list)
 }
 
 pub const QUICK_TONES: [QuickTone; 8] = [
-    QuickTone { label: "Concert", msb: 0, lsb: 68, pc: 1 },
-    QuickTone { label: "Ballad", msb: 16, lsb: 67, pc: 1 },
-    QuickTone { label: "Upright", msb: 16, lsb: 64, pc: 1 },
-    QuickTone { label: "Suitcase", msb: 8, lsb: 71, pc: 5 },
-    QuickTone { label: "Wurly", msb: 25, lsb: 64, pc: 5 },
-    QuickTone { label: "Organ", msb: 1, lsb: 65, pc: 19 },
-    QuickTone { label: "Strings", msb: 0, lsb: 71, pc: 50 },
-    QuickTone { label: "Soft Pad", msb: 0, lsb: 64, pc: 90 },
+    QuickTone { label: "Concert" },
+    QuickTone { label: "Ballad" },
+    QuickTone { label: "Upright" },
+    QuickTone { label: "Suitcase" },
+    QuickTone { label: "Wurly" },
+    QuickTone { label: "Organ" },
+    QuickTone { label: "Strings" },
+    QuickTone { label: "Soft Pad" },
 ];
-
-pub fn tone_select_frames(tone: QuickTone, channel0: u8) -> Vec<Vec<u8>> {
-    let ch = channel0 & 0x0f;
-    let pc0 = tone.pc.saturating_sub(1) & 0x7f;
-    vec![
-        vec![0xb0 | ch, 0x00, tone.msb & 0x7f],
-        vec![0xb0 | ch, 0x20, tone.lsb & 0x7f],
-        vec![0xc0 | ch, pc0],
-    ]
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParsedDt1 {
@@ -224,6 +211,10 @@ pub fn build_piano_settings_read_requests() -> Vec<Vec<u8>> {
         build_roland_rq1([0x01, 0x00, 0x02, 0x00], [0, 0, 0, 1]), // keyboard mode
         build_roland_rq1([0x01, 0x00, 0x02, 0x01], [0, 0, 0, 1]), // split point
         build_tone_single_read(),                                  // single tone
+        build_roland_rq1([0x01, 0x00, 0x02, 0x0a], [0, 0, 0, 3]), // split tone
+        build_roland_rq1([0x01, 0x00, 0x02, 0x0d], [0, 0, 0, 3]), // dual tone
+        build_roland_rq1([0x01, 0x00, 0x02, 0x03], [0, 0, 0, 1]), // split balance
+        build_roland_rq1([0x01, 0x00, 0x02, 0x05], [0, 0, 0, 1]), // dual balance
         build_roland_rq1([0x01, 0x00, 0x01, 0x0f], [0, 0, 0, 1]), // metronome status
         build_roland_rq1([0x01, 0x00, 0x01, 0x08], [0, 0, 0, 2]), // metronome tempo
         build_roland_rq1([0x01, 0x00, 0x02, 0x21], [0, 0, 0, 1]), // metronome volume
@@ -254,10 +245,18 @@ mod tests {
 
     #[test]
     fn builds_bank_select_and_program_change() {
-        let frames = tone_select_frames(QUICK_TONES[0], FP30X_DEFAULT_OUT_CHANNEL);
+        let gm_tone = crate::roland_tones::RolandTone {
+            name: "GM Piano",
+            category_idx: 8,
+            tone_idx: 0,
+            msb: 121,
+            lsb: 0,
+            pc: 1,
+        };
+        let frames = roland_tone_frames(gm_tone, FP30X_DEFAULT_OUT_CHANNEL);
         assert_eq!(frames.len(), 3);
-        assert_eq!(frames[0], vec![0xb3, 0x00, 0]);
-        assert_eq!(frames[1], vec![0xb3, 0x20, 68]);
+        assert_eq!(frames[0], vec![0xb3, 0x00, 121]);
+        assert_eq!(frames[1], vec![0xb3, 0x20, 0]);
         assert_eq!(frames[2], vec![0xc3, 0]);
     }
 }

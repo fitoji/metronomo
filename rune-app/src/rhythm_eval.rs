@@ -5,6 +5,7 @@ const MAX_OFFSET_WINDOW: usize = 48;
 const MAX_MARKER_HISTORY: usize = 16;
 pub const ON_TIME_TOLERANCE_MS: f64 = 35.0;
 pub const STUMBLE_OFF_MS: f64 = 90.0;
+pub const CHORD_CLUSTER_MS: f64 = 35.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TimingJudgment {
@@ -25,8 +26,6 @@ pub struct RhythmSummary {
     pub avg_offset_ms: f64,
     pub std_dev_ms: f64,
     pub accuracy_pct: f64,
-    pub last_offset_ms: Option<f64>,
-    pub last_judgment: Option<TimingJudgment>,
     pub stumbles: usize,
 }
 
@@ -36,6 +35,7 @@ pub struct RhythmEvaluator {
     markers: VecDeque<RhythmMarker>,
     stumbles: usize,
     consecutive_misses: usize,
+    last_hit_ms: Option<f64>,
     pub calibration_offset_ms: f64,
 }
 
@@ -47,6 +47,7 @@ impl Default for RhythmEvaluator {
             markers: VecDeque::with_capacity(MAX_MARKER_HISTORY),
             stumbles: 0,
             consecutive_misses: 0,
+            last_hit_ms: None,
             calibration_offset_ms: 0.0,
         }
     }
@@ -59,6 +60,7 @@ impl RhythmEvaluator {
         self.markers.clear();
         self.stumbles = 0;
         self.consecutive_misses = 0;
+        self.last_hit_ms = None;
     }
 
     pub fn record_beat(&mut self, audible_ms: f64) {
@@ -69,6 +71,12 @@ impl RhythmEvaluator {
     }
 
     pub fn record_note_on(&mut self, native_ms: f64, bpm: u16) -> Option<RhythmMarker> {
+        // Cluster chord notes played within CHORD_CLUSTER_MS so a chord counts as 1 rhythmic hit.
+        if let Some(prev) = self.last_hit_ms
+            && (native_ms - prev).abs() <= CHORD_CLUSTER_MS
+        {
+            return None;
+        }
         if self.beat_targets_ms.is_empty() {
             return None;
         }
@@ -88,6 +96,7 @@ impl RhythmEvaluator {
         }
 
         let offset = best_offset?;
+        self.last_hit_ms = Some(native_ms);
         let judgment = if offset.abs() <= ON_TIME_TOLERANCE_MS {
             self.consecutive_misses = 0;
             TimingJudgment::OnTime
@@ -157,15 +166,12 @@ impl RhythmEvaluator {
             .filter(|&&x| x.abs() <= ON_TIME_TOLERANCE_MS)
             .count();
         let accuracy = (on_time as f64 / n as f64) * 100.0;
-        let last = self.markers.back();
 
         RhythmSummary {
             notes_evaluated: n,
             avg_offset_ms: mean,
             std_dev_ms: std_dev,
             accuracy_pct: accuracy,
-            last_offset_ms: last.map(|m| m.offset_ms),
-            last_judgment: last.map(|m| m.judgment),
             stumbles: self.stumbles,
         }
     }
@@ -227,5 +233,15 @@ mod tests {
         let m = eval.record_note_on(1020.0, 120).expect("match");
         assert!(m.offset_ms.abs() < 0.01);
         assert_eq!(m.judgment, TimingJudgment::OnTime);
+    }
+
+    #[test]
+    fn clusters_chord_notes_into_single_hit() {
+        let mut eval = RhythmEvaluator::default();
+        eval.record_beat(1000.0);
+        assert!(eval.record_note_on(1002.0, 120).is_some());
+        assert!(eval.record_note_on(1010.0, 120).is_none());
+        assert!(eval.record_note_on(1020.0, 120).is_none());
+        assert_eq!(eval.summary().notes_evaluated, 1);
     }
 }

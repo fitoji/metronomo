@@ -84,6 +84,63 @@ pub fn view(s: &StudioApp, p: Paint) -> El {
                 ),
         );
 
+    let cal_row = row()
+        .key("set-cal-row")
+        .w_full()
+        .center_y()
+        .justify_between()
+        .child(
+            text(format!("Calibración MIDI: {:+.0} ms", s.rhythm.calibration_offset_ms))
+                .key("set-cal-val")
+                .font(p.tabular(p.row_title()))
+                .color(p.text()),
+        )
+        .child(
+            row()
+                .key("set-cal-btns")
+                .gap(4.0)
+                .child(
+                    Button::new("−5")
+                        .size(ButtonSize::Small)
+                        .tone(ButtonTone::Ghost)
+                        .on_press(|s: &mut StudioApp| {
+                            s.nudge_calibration(-5.0);
+                            s.save_settings_file();
+                        })
+                        .build(p),
+                )
+                .child(
+                    Button::new("−1")
+                        .size(ButtonSize::Small)
+                        .tone(ButtonTone::Neutral)
+                        .on_press(|s: &mut StudioApp| {
+                            s.nudge_calibration(-1.0);
+                            s.save_settings_file();
+                        })
+                        .build(p),
+                )
+                .child(
+                    Button::new("+1")
+                        .size(ButtonSize::Small)
+                        .tone(ButtonTone::Neutral)
+                        .on_press(|s: &mut StudioApp| {
+                            s.nudge_calibration(1.0);
+                            s.save_settings_file();
+                        })
+                        .build(p),
+                )
+                .child(
+                    Button::new("+5")
+                        .size(ButtonSize::Small)
+                        .tone(ButtonTone::Ghost)
+                        .on_press(|s: &mut StudioApp| {
+                            s.nudge_calibration(5.0);
+                            s.save_settings_file();
+                        })
+                        .build(p),
+                ),
+        );
+
     let data_dir_str = s
         .data_dir
         .as_ref()
@@ -135,7 +192,8 @@ pub fn view(s: &StudioApp, p: Paint) -> El {
                 .gap(8.0)
                 .child(section_label("set-aud-lbl", "AUDIO", p))
                 .child(sound_switch)
-                .child(vol_row),
+                .child(vol_row)
+                .child(cal_row),
         )
         .child(
             col()

@@ -2,7 +2,6 @@ use std::collections::HashMap;
 
 use metronomo_core::midi::ScheduledMidiEvent;
 
-const ACTIVE_PLAYING_GAP_MS: f64 = 4000.0;
 const MAX_REPLAY_NOTES: usize = 256;
 
 #[derive(Debug, Clone, Copy)]
@@ -19,9 +18,8 @@ pub struct ReplayNote {
 pub struct DynamicsSummary {
     pub note_count: usize,
     pub mean_velocity: f64,
-    pub velocity_cv_pct: f64,
     pub avg_legato_overlap_ms: Option<f64>,
-    pub active_seconds: f64,
+    pub velocity_cv_pct: f64,
 }
 
 #[derive(Default)]
@@ -34,10 +32,6 @@ impl MidiReplayBuffer {
     pub fn clear(&mut self) {
         self.open_notes.clear();
         self.notes.clear();
-    }
-
-    pub fn note_count(&self) -> usize {
-        self.notes.len()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -106,7 +100,6 @@ impl MidiReplayBuffer {
 
         let mut overlap_sum = 0.0;
         let mut overlap_count = 0usize;
-        let mut active_ms = (sorted[0].offset_ms - sorted[0].onset_ms).max(0.0);
 
         for pair in sorted.windows(2) {
             let prev = pair[0];
@@ -115,12 +108,6 @@ impl MidiReplayBuffer {
             if transition.abs() <= 500.0 {
                 overlap_sum += transition;
                 overlap_count += 1;
-            }
-            let gap = next.onset_ms - prev.offset_ms;
-            if gap <= ACTIVE_PLAYING_GAP_MS {
-                active_ms += (next.offset_ms - prev.offset_ms.min(next.onset_ms)).max(0.0);
-            } else {
-                active_ms += (next.offset_ms - next.onset_ms).max(0.0);
             }
         }
 
@@ -133,7 +120,6 @@ impl MidiReplayBuffer {
             } else {
                 None
             },
-            active_seconds: active_ms / 1000.0,
         }
     }
 
