@@ -4,6 +4,7 @@ use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use anomaly_rune_ui::PaletteState;
 use metronomo_core::audio::{AudioEngine, AudioSoundConfig, NativeAudioTick};
 use metronomo_core::clock;
 use metronomo_core::db::{
@@ -437,6 +438,8 @@ pub struct StudioApp {
     pub midi_sessions: Vec<MidiSessionRow>,
     pub settings_open: bool,
     pub settings_notice: Option<String>,
+    pub shortcuts_open: bool,
+    pub palette: PaletteState,
     pub data_dir: Option<PathBuf>,
 
     // Score / Grand Staff (Phase 5)
@@ -457,7 +460,7 @@ pub struct StudioApp {
     db: Option<PracticeDb>,
     db_rx: Option<Receiver<PracticeDb>>,
     pub active_user: String,
-    headless_scene: bool,
+    pub headless_scene: bool,
 }
 
 impl Default for StudioApp {
@@ -589,6 +592,8 @@ impl Default for StudioApp {
             midi_sessions: Vec::new(),
             settings_open: false,
             settings_notice: None,
+            shortcuts_open: false,
+            palette: PaletteState::default(),
             data_dir,
             score_accidental_pref: AccidentalPref::Sharps,
             score_clef_mode: ClefMode::Grand,
@@ -789,6 +794,7 @@ impl StudioApp {
             "version": 1,
             "user": self.active_user,
             "dailyGoalMinutes": self.daily_goal_minutes,
+            "repertoire": self.repertoire,
             "sessions": sessions,
         });
         let Ok(json) = serde_json::to_string_pretty(&payload) else {
@@ -838,7 +844,22 @@ impl StudioApp {
                 return;
             }
         };
-        match db.import_practice_sessions_batch(&self.active_user, rows) {
+        let imported_result = db.import_practice_sessions_batch(&self.active_user, rows);
+        let mut rep_changed = false;
+        if let Some(rep_val) = parsed.get("repertoire").cloned()
+            && let Ok(rep_items) = serde_json::from_value::<Vec<RepertoireItem>>(rep_val)
+        {
+            for item in rep_items {
+                if !self.repertoire.iter().any(|r| r.id == item.id) {
+                    self.repertoire.push(item);
+                    rep_changed = true;
+                }
+            }
+        }
+        if rep_changed {
+            self.save_settings_file();
+        }
+        match imported_result {
             Ok(n) => {
                 self.settings_notice = Some(format!("{n} sesiones importadas"));
                 self.reload_progress_from_db();

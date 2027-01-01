@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod commands;
 mod midi_drawer;
 mod midi_replay;
 mod midi_transport;
@@ -13,19 +14,34 @@ mod roland_tones;
 mod score;
 mod score_model;
 mod settings_modal;
+mod shortcuts_modal;
 mod state;
 mod tone_browser;
 
 use anomaly_rune_ui::surface::SurfaceLevel;
 use anomaly_rune_ui::{
-    Button, ButtonSize, ButtonTone, DensityProfile, Paint, Segmented, StatusPill, Tone,
+    Button, ButtonSize, ButtonTone, CommandPalette, DensityProfile, Paint, Segmented, StatusPill,
+    Tone,
 };
 use metronomo_core::clock;
 use rune::{App, AppSpec, Chrome, Cx, El, Key, KeyEvent, Tx, WindowOptions, col, el, row};
 use state::{StudioApp, View};
 
 fn on_key(s: &mut StudioApp, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if matches!(&ev.key, Key::Text(t) if t == " ") && !ev.mods.cmd && !ev.mods.ctrl {
+    if ev.is_command('k') && !ev.mods.shift && !ev.mods.alt {
+        s.palette.toggle();
+        tx.instant();
+        return true;
+    }
+    if ev.is_command('/') && !ev.mods.shift && !ev.mods.alt {
+        s.shortcuts_open = !s.shortcuts_open;
+        return true;
+    }
+    if ev.key == Key::Escape && s.shortcuts_open {
+        s.shortcuts_open = false;
+        return true;
+    }
+    if matches!(&ev.key, Key::Text(t) if t == " ") && !ev.mods.cmd && !ev.mods.ctrl && !s.palette.is_open() {
         s.toggle_play(tx);
         return true;
     }
@@ -124,6 +140,16 @@ fn view(s: &StudioApp, cx: &mut Cx<StudioApp>) -> El {
         .key("topbar-actions")
         .gap(6.0)
         .center_y()
+        .child(
+            Button::new("⌘K")
+                .size(ButtonSize::Small)
+                .tone(ButtonTone::GhostMuted)
+                .on_press(|s: &mut StudioApp, tx: &mut Tx| {
+                    s.palette.toggle();
+                    tx.instant();
+                })
+                .build(p),
+        )
         .child(
             Button::new("Piano")
                 .size(ButtonSize::Small)
@@ -237,6 +263,19 @@ fn view(s: &StudioApp, cx: &mut Cx<StudioApp>) -> El {
     if s.settings_open {
         layer.push(settings_modal::view(s, p));
     }
+    if s.shortcuts_open {
+        layer.push(shortcuts_modal::view(p));
+    }
+    if s.palette.is_open() {
+        CommandPalette::new(
+            &s.palette,
+            commands::items(s),
+            |s: &mut StudioApp| &mut s.palette,
+            commands::run,
+        )
+        .placeholder("Ir a vista, pieza, tono o comando…")
+        .mount(p, &mut layer);
+    }
 
     rune_kit::root(window, layer)
 }
@@ -262,6 +301,14 @@ fn spec() -> AppSpec<StudioApp> {
             ("tones", |s| {
                 s.enter_midi_drawer_scene();
                 s.tone_browser_open = true;
+            }),
+            ("palette", |s| {
+                s.headless_scene = true;
+                s.palette.open();
+            }),
+            ("shortcuts", |s| {
+                s.headless_scene = true;
+                s.shortcuts_open = true;
             }),
         ],
         fonts: rune_theme_opencode::FONTS,
