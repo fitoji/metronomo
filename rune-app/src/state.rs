@@ -1,14 +1,30 @@
 use std::collections::{BTreeMap, VecDeque};
+use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use metronomo_core::audio::{AudioEngine, AudioSoundConfig, NativeAudioTick};
 use metronomo_core::clock;
-use metronomo_core::db::{PracticeDb, SaveMidiSessionInput, SavePracticeSessionInput};
+use metronomo_core::db::{
+    MidiSessionRow, PracticeBackupSessionRow, PracticeDb, SaveMidiSessionInput,
+    SavePracticeSessionInput,
+};
 use metronomo_core::midi::{MidiEngine, MidiNotePingOptions, MidiPortDescriptor, NativeMidiMessage};
 use metronomo_core::storage;
 use rune::{Tx, WakeKey};
+use serde::{Deserialize, Serialize};
+
+pub const DAILY_GOAL_OPTIONS: [u32; 4] = [30, 60, 90, 120];
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RepertoireItem {
+    pub id: String,
+    pub title: String,
+    pub target_bpm: u16,
+    pub beats: u32,
+    pub note_value: u32,
+}
 
 use crate::midi_replay::MidiReplayBuffer;
 use crate::midi_transport::{MidiTransportKind, TimingLatticeTracker};
@@ -408,6 +424,17 @@ pub struct StudioApp {
     pub replay_playing: bool,
     pub session_saved_notice: Option<String>,
 
+    // Repertoire, Progress, Users & Settings (Phase 4)
+    pub repertoire: Vec<RepertoireItem>,
+    pub daily_goal_minutes: u32,
+    pub practice_users: Vec<String>,
+    pub progress_total_seconds: i64,
+    pub progress_total_pomodoros: i64,
+    pub midi_sessions: Vec<MidiSessionRow>,
+    pub settings_open: bool,
+    pub settings_notice: Option<String>,
+    pub data_dir: Option<PathBuf>,
+
     // Native Rust core (in-process, zero IPC)
     audio: AudioEngine,
     tick_tx: SyncSender<NativeAudioTick>,
@@ -418,7 +445,7 @@ pub struct StudioApp {
     midi_rx: Receiver<NativeMidiMessage>,
     db: Option<PracticeDb>,
     db_rx: Option<Receiver<PracticeDb>>,
-    active_user: String,
+    pub active_user: String,
     headless_scene: bool,
 }
 
@@ -440,6 +467,20 @@ impl Default for StudioApp {
                 }
             })
             .ok();
+
+        let data_dir = storage::default_data_dir();
+        let initial_settings = data_dir
+            .as_deref()
+            .and_then(|d| storage::read_settings_file(d).ok())
+            .unwrap_or_default();
+        let initial_repertoire: Vec<RepertoireItem> = initial_settings
+            .get("rune_repertoire")
+            .and_then(|raw| serde_json::from_str(raw).ok())
+            .unwrap_or_default();
+        let initial_goal: u32 = initial_settings
+            .get("rune_daily_goal_minutes")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(60);
 
         Self {
             view: View::Practice,
@@ -480,6 +521,15 @@ impl Default for StudioApp {
             replay: MidiReplayBuffer::default(),
             replay_playing: false,
             session_saved_notice: None,
+            repertoire: initial_repertoire,
+            daily_goal_minutes: initial_goal,
+            practice_users: vec!["Invitado".to_string()],
+            progress_total_seconds: 0,
+            progress_total_pomodoros: 0,
+            midi_sessions: Vec::new(),
+            settings_open: false,
+            settings_notice: None,
+            data_dir,
             audio: AudioEngine::default(),
             tick_tx,
             tick_rx,
@@ -524,6 +574,252 @@ impl StudioApp {
         self.active_notes.insert(60, (92, 0));
         self.active_notes.insert(64, (86, 0));
         self.active_notes.insert(67, (90, 0));
+    }
+
+    pub fn set_daily_goal_minutes(&mut self, minutes: u32) {
+        self.daily_goal_minutes = minutes.clamp(10, 480);
+        self.save_settings_file();
+    }
+
+    pub fn add_current_as_repertoire_item(&mut self) {
+        let idx = self.repertoire.len() + 1;
+        let item = RepertoireItem {
+            id: format!("rep-{}-{}", now_epoch_ms(), idx),
+            title: format!("Estudio {idx} ({} BPM)", self.bpm),
+            target_bpm: self.bpm,
+            beats: self.time_signature.beats,
+            note_value: self.time_signature.note_value,
+        };
+        self.repertoire.push(item);
+        self.save_settings_file();
+    }
+
+    pub fn load_repertoire_item(&mut self, id: &str) {
+        let Some(item) = self.repertoire.iter().find(|r| r.id == id).cloned() else {
+            return;
+        };
+        self.set_bpm(item.target_bpm);
+        if let Some(ts) = TimeSignature::ALL
+            .iter()
+            .copied()
+            .find(|t| t.beats == item.beats && t.note_value == item.note_value)
+        {
+            self.set_time_signature(ts);
+        }
+        self.view = View::Practice;
+    }
+
+    pub fn remove_repertoire_item(&mut self, id: &str) {
+        self.repertoire.retain(|r| r.id != id);
+        self.save_settings_file();
+    }
+
+    pub fn select_user(&mut self, user: String) {
+        self.active_user = user;
+        self.reload_progress_from_db();
+    }
+
+    pub fn reload_progress_from_db(&mut self) {
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        if let Ok(mut users) = db.list_practice_users() {
+            if !users.iter().any(|u| u == "Invitado") {
+                users.insert(0, "Invitado".to_string());
+            }
+            if !users.iter().any(|u| u == &self.active_user) {
+                users.push(self.active_user.clone());
+            }
+            self.practice_users = users;
+        }
+        if let Ok(summary) = db.get_practice_summary(&self.active_user) {
+            self.progress_total_seconds = summary.total_seconds;
+            self.progress_total_pomodoros = summary.total_pomodoros;
+        }
+        if let Ok(sessions) = db.list_midi_sessions(&self.active_user, 20) {
+            self.midi_sessions = sessions;
+        }
+    }
+
+    pub fn nudge_volume(&mut self, delta: f32) {
+        self.volume = (self.volume + delta).clamp(0.0, 1.0);
+        self.sync_audio_sound();
+        self.save_settings_file();
+    }
+
+    pub fn save_settings_file(&mut self) {
+        let Some(dir) = self.data_dir.clone() else {
+            return;
+        };
+        let mut map = storage::read_settings_file(&dir).unwrap_or_default();
+        let theme = match self.dark {
+            Some(true) => "dark",
+            Some(false) => "light",
+            None => "system",
+        };
+        map.insert("rune_theme".to_string(), theme.to_string());
+        map.insert(
+            "rune_daily_goal_minutes".to_string(),
+            self.daily_goal_minutes.to_string(),
+        );
+        if let Ok(json) = serde_json::to_string(&self.repertoire) {
+            map.insert("rune_repertoire".to_string(), json);
+        }
+        let _ = storage::write_settings_file(&dir, &map);
+    }
+
+    pub fn open_data_folder(&mut self) {
+        if let Some(dir) = &self.data_dir {
+            if let Err(err) = storage::open_data_dir(dir) {
+                self.settings_notice = Some(err);
+            }
+        }
+    }
+
+    pub fn export_backup_json(&mut self) {
+        let Some(db) = self.db.as_ref() else {
+            self.settings_notice = Some("Base de datos no disponible".to_string());
+            return;
+        };
+        let sessions = match db.list_all_practice_sessions_for_export(&self.active_user) {
+            Ok(rows) => rows,
+            Err(err) => {
+                self.settings_notice = Some(err);
+                return;
+            }
+        };
+        let payload = serde_json::json!({
+            "version": 1,
+            "user": self.active_user,
+            "dailyGoalMinutes": self.daily_goal_minutes,
+            "sessions": sessions,
+        });
+        let Ok(json) = serde_json::to_string_pretty(&payload) else {
+            self.settings_notice = Some("Error serializando backup".to_string());
+            return;
+        };
+        match storage::save_json_file("metronomo-backup.json", &json) {
+            Ok(true) => self.settings_notice = Some("Backup JSON exportado".to_string()),
+            Ok(false) => {}
+            Err(err) => self.settings_notice = Some(err),
+        }
+    }
+
+    pub fn import_backup_json(&mut self) {
+        let Some(db) = self.db.as_ref() else {
+            self.settings_notice = Some("Base de datos no disponible".to_string());
+            return;
+        };
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("JSON", &["json"])
+            .pick_file()
+        else {
+            return;
+        };
+        let raw = match std::fs::read_to_string(&path) {
+            Ok(c) => c,
+            Err(err) => {
+                self.settings_notice = Some(err.to_string());
+                return;
+            }
+        };
+        let parsed: serde_json::Value = match serde_json::from_str(&raw) {
+            Ok(v) => v,
+            Err(err) => {
+                self.settings_notice = Some(format!("JSON inválido: {err}"));
+                return;
+            }
+        };
+        let Some(sessions_val) = parsed.get("sessions").cloned() else {
+            self.settings_notice = Some("Backup sin campo 'sessions'".to_string());
+            return;
+        };
+        let rows: Vec<PracticeBackupSessionRow> = match serde_json::from_value(sessions_val) {
+            Ok(r) => r,
+            Err(err) => {
+                self.settings_notice = Some(format!("Formato de sesiones inválido: {err}"));
+                return;
+            }
+        };
+        match db.import_practice_sessions_batch(&self.active_user, rows) {
+            Ok(n) => {
+                self.settings_notice = Some(format!("{n} sesiones importadas"));
+                self.reload_progress_from_db();
+            }
+            Err(err) => {
+                self.settings_notice = Some(err);
+            }
+        }
+    }
+
+    pub fn enter_repertoire_scene(&mut self) {
+        self.headless_scene = true;
+        self.view = View::Repertoire;
+        self.progress_total_seconds = 38 * 60;
+        self.daily_goal_minutes = 60;
+        self.repertoire = vec![
+            RepertoireItem {
+                id: "d1".to_string(),
+                title: "Prelude in C Major — BWV 846".to_string(),
+                target_bpm: 72,
+                beats: 4,
+                note_value: 4,
+            },
+            RepertoireItem {
+                id: "d2".to_string(),
+                title: "Gymnopédie No. 1".to_string(),
+                target_bpm: 64,
+                beats: 3,
+                note_value: 4,
+            },
+            RepertoireItem {
+                id: "d3".to_string(),
+                title: "Escala Do Mayor (corcheas)".to_string(),
+                target_bpm: 120,
+                beats: 4,
+                note_value: 4,
+            },
+        ];
+    }
+
+    pub fn enter_progress_scene(&mut self) {
+        self.headless_scene = true;
+        self.view = View::Progress;
+        self.practice_users = vec!["Invitado".to_string(), "Fito".to_string()];
+        self.active_user = "Fito".to_string();
+        self.progress_total_seconds = 7 * 3600 + 42 * 60;
+        self.progress_total_pomodoros = 14;
+        self.midi_sessions = vec![
+            MidiSessionRow {
+                id: 1,
+                user_name: "Fito".to_string(),
+                bpm: 120,
+                avg_offset_ms: 4,
+                std_dev_ms: 14,
+                accuracy_pct: 92,
+                notes_evaluated: 64,
+                repertoire_item_id: None,
+                transport: Some("usb".to_string()),
+                created_at: String::new(),
+            },
+            MidiSessionRow {
+                id: 2,
+                user_name: "Fito".to_string(),
+                bpm: 96,
+                avg_offset_ms: -9,
+                std_dev_ms: 21,
+                accuracy_pct: 84,
+                notes_evaluated: 48,
+                repertoire_item_id: None,
+                transport: Some("ble-5ms".to_string()),
+                created_at: String::new(),
+            },
+        ];
+    }
+
+    pub fn enter_settings_scene(&mut self) {
+        self.headless_scene = true;
+        self.settings_open = true;
     }
 
     pub fn enter_rhythm_scene(&mut self) {
@@ -1068,6 +1364,8 @@ impl StudioApp {
         {
             self.db = Some(db);
             self.db_rx = None;
+            self.reload_progress_from_db();
+            changed = true;
         }
 
         // Drain incoming native MIDI events (zero IPC).

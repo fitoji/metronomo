@@ -5,7 +5,10 @@ mod midi_replay;
 mod midi_transport;
 mod piano;
 mod practice;
+mod progress;
+mod repertoire;
 mod rhythm_eval;
+mod settings_modal;
 mod state;
 
 use anomaly_rune_ui::surface::SurfaceLevel;
@@ -46,6 +49,14 @@ fn on_key(s: &mut StudioApp, ev: &KeyEvent, tx: &mut Tx) -> bool {
         if s.midi_drawer_open && !s.midi_connected {
             s.refresh_midi_ports();
         }
+        return true;
+    }
+    if ev.is_command(',') && !ev.mods.shift && !ev.mods.alt {
+        s.settings_open = !s.settings_open;
+        return true;
+    }
+    if ev.key == Key::Escape && s.settings_open {
+        s.settings_open = false;
         return true;
     }
     if ev.is_command('d') && !ev.mods.shift && !ev.mods.alt {
@@ -131,6 +142,17 @@ fn view(s: &StudioApp, cx: &mut Cx<StudioApp>) -> El {
                 })
                 .build(p),
         )
+        .child(
+            Button::new("Ajustes")
+                .size(ButtonSize::Small)
+                .tone(if s.settings_open {
+                    ButtonTone::Neutral
+                } else {
+                    ButtonTone::Ghost
+                })
+                .on_press(|s: &mut StudioApp| s.settings_open = !s.settings_open)
+                .build(p),
+        )
         .child(theme_btn);
 
     let rule_color = if dark { p.k.light(0.08) } else { p.k.dark_a(0.08) };
@@ -164,6 +186,8 @@ fn view(s: &StudioApp, cx: &mut Cx<StudioApp>) -> El {
 
     let body = match s.view {
         View::Practice => practice::view(s, p),
+        View::Repertoire => repertoire::view(s, p),
+        View::Progress => progress::view(s, p),
         other => col()
             .key("placeholder-view")
             .grow(1.0)
@@ -177,7 +201,7 @@ fn view(s: &StudioApp, cx: &mut Cx<StudioApp>) -> El {
                     .color(p.text()),
             )
             .child(
-                text("Próxima fase del plan Rune")
+                text("Fase 5: Pentagrama Sol/Fa + MusicXML/MIDI")
                     .key("view-subtitle")
                     .font(p.meta())
                     .color(p.muted()),
@@ -214,7 +238,12 @@ fn view(s: &StudioApp, cx: &mut Cx<StudioApp>) -> El {
         .child(topbar_rule)
         .child(content_row);
 
-    rune_kit::root(window, Vec::new())
+    let mut layer = Vec::new();
+    if s.settings_open {
+        layer.push(settings_modal::view(s, p));
+    }
+
+    rune_kit::root(window, layer)
 }
 
 fn spec() -> AppSpec<StudioApp> {
@@ -232,8 +261,9 @@ fn spec() -> AppSpec<StudioApp> {
             }),
             ("midi-drawer", |s| s.enter_midi_drawer_scene()),
             ("partitura", |s| s.view = View::Score),
-            ("repertorio", |s| s.view = View::Repertoire),
-            ("progreso", |s| s.view = View::Progress),
+            ("repertorio", |s| s.enter_repertoire_scene()),
+            ("progreso", |s| s.enter_progress_scene()),
+            ("settings", |s| s.enter_settings_scene()),
         ],
         fonts: rune_theme_opencode::FONTS,
         families: rune_theme_opencode::FAMILIES,
