@@ -8,10 +8,13 @@ mod practice;
 mod progress;
 mod repertoire;
 mod rhythm_eval;
+mod roland;
+mod roland_tones;
 mod score;
 mod score_model;
 mod settings_modal;
 mod state;
+mod tone_browser;
 
 use anomaly_rune_ui::surface::SurfaceLevel;
 use anomaly_rune_ui::{
@@ -55,6 +58,10 @@ fn on_key(s: &mut StudioApp, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
     if ev.is_command(',') && !ev.mods.shift && !ev.mods.alt {
         s.settings_open = !s.settings_open;
+        return true;
+    }
+    if ev.key == Key::Escape && s.tone_browser_open {
+        s.tone_browser_open = false;
         return true;
     }
     if ev.key == Key::Escape && s.settings_open {
@@ -224,6 +231,9 @@ fn view(s: &StudioApp, cx: &mut Cx<StudioApp>) -> El {
         .child(content_row);
 
     let mut layer = Vec::new();
+    if s.tone_browser_open {
+        layer.push(tone_browser::view(s, p));
+    }
     if s.settings_open {
         layer.push(settings_modal::view(s, p));
     }
@@ -249,6 +259,10 @@ fn spec() -> AppSpec<StudioApp> {
             ("repertorio", |s| s.enter_repertoire_scene()),
             ("progreso", |s| s.enter_progress_scene()),
             ("settings", |s| s.enter_settings_scene()),
+            ("tones", |s| {
+                s.enter_midi_drawer_scene();
+                s.tone_browser_open = true;
+            }),
         ],
         fonts: rune_theme_opencode::FONTS,
         families: rune_theme_opencode::FAMILIES,

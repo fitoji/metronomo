@@ -6,8 +6,8 @@ use rune::{Color, El, Tx, col, el, row, text};
 
 use crate::rhythm_eval::TimingJudgment;
 use crate::state::{
-    Accent, GAP_PATTERNS, MetronomeSound, SUBDIVISIONS, StudioApp, TEMPO_PRESETS, TimeSignature,
-    TimerMode,
+    Accent, GAP_PATTERNS, MetronomeEngine, MetronomeSound, SUBDIVISIONS, StudioApp, TEMPO_PRESETS,
+    TimeSignature, TimerMode,
 };
 
 fn beat_dots(s: &StudioApp, p: Paint) -> El {
@@ -170,12 +170,29 @@ fn control_strip(s: &StudioApp, p: Paint) -> El {
             .child(control)
     };
 
+    let engine_switch = Segmented::new(
+        "metronome-engine",
+        &MetronomeEngine::LABELS,
+        Some(s.metronome_engine.index()),
+    )
+    .label("Motor")
+    .fit()
+    .on_pick(|s: &mut StudioApp, idx, tx: &mut Tx| {
+        if let Some(eng) = MetronomeEngine::from_index(idx) {
+            s.set_metronome_engine(eng, tx);
+        }
+    })
+    .build(p);
+
     let card = row()
         .key("control-strip")
         .px(16.0)
-        .py(12.0)
-        .gap(18.0)
+        .py(10.0)
+        .gap(14.0)
+        .flex_wrap()
+        .justify_center()
         .center_y()
+        .child(labeled("ctl-engine", "MOTOR", engine_switch))
         .child(labeled("ctl-ts", "COMPÁS", ts_switch))
         .child(labeled("ctl-sub", "SUBDIV.", sub_switch))
         .child(labeled("ctl-gap", "GAP", gap_switch))

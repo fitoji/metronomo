@@ -29,46 +29,38 @@ pub struct RepertoireItem {
 use crate::midi_replay::MidiReplayBuffer;
 use crate::midi_transport::{MidiTransportKind, TimingLatticeTracker};
 use crate::rhythm_eval::RhythmEvaluator;
+use crate::roland::{self, FP30X_DEFAULT_OUT_CHANNEL};
 use crate::score_model::{AccidentalPref, ClefMode, HandSplitMode, LoadedScore, parse_smf};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MetronomeEngine {
+    #[default]
+    App,
+    Piano,
+}
+
+impl MetronomeEngine {
+    pub const LABELS: [&'static str; 2] = ["App", "Piano"];
+
+    pub fn index(self) -> usize {
+        match self {
+            Self::App => 0,
+            Self::Piano => 1,
+        }
+    }
+
+    pub fn from_index(idx: usize) -> Option<Self> {
+        match idx {
+            0 => Some(Self::App),
+            1 => Some(Self::Piano),
+            _ => None,
+        }
+    }
+}
 
 const BEAT_WAKE_KEY: WakeKey = WakeKey::new(0x4D45_5452_0001);
 const TIMER_WAKE_KEY: WakeKey = WakeKey::new(0x4D45_5452_0002);
 const MIDI_WAKE_KEY: WakeKey = WakeKey::new(0x4D45_5452_0003);
-
-const ROLAND_ID: u8 = 0x41;
-const ROLAND_DEVICE_ID: u8 = 0x10;
-const FP30X_MODEL_ID: [u8; 4] = [0x00, 0x00, 0x00, 0x28];
-const ROLAND_CMD_DT1: u8 = 0x12;
-
-fn roland_checksum(values: &[u8]) -> u8 {
-    let sum: u32 = values.iter().map(|&v| (v & 0x7f) as u32).sum();
-    ((128 - (sum % 128)) % 128) as u8
-}
-
-fn build_roland_dt1(address: [u8; 4], data: &[u8]) -> Vec<u8> {
-    let mut payload = Vec::with_capacity(4 + data.len());
-    for b in address {
-        payload.push(b & 0x7f);
-    }
-    for &b in data {
-        payload.push(b & 0x7f);
-    }
-    let cs = roland_checksum(&payload);
-    let mut frame = Vec::with_capacity(payload.len() + 10);
-    frame.push(0xf0);
-    frame.push(ROLAND_ID);
-    frame.push(ROLAND_DEVICE_ID);
-    frame.extend_from_slice(&FP30X_MODEL_ID);
-    frame.push(ROLAND_CMD_DT1);
-    frame.extend_from_slice(&payload);
-    frame.push(cs);
-    frame.push(0xf7);
-    frame
-}
-
-fn build_app_connect_handshake() -> Vec<u8> {
-    build_roland_dt1([0x01, 0x00, 0x03, 0x06], &[0x01])
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum KeyboardMode {
@@ -419,6 +411,21 @@ pub struct StudioApp {
     pub midi_notice: Option<String>,
     transport_tracker: TimingLatticeTracker,
 
+    // Roland FP-30X bidirectional auto-sync & engine choice
+    pub metronome_engine: MetronomeEngine,
+    pub roland_synced: bool,
+    pub roland_master_volume: u8,
+    pub roland_key_touch: u8,
+    pub roland_brilliance: i8,
+    pub roland_ambience: u8,
+    pub roland_metronome_volume: u8,
+    pub roland_metronome_tone: u8,
+    pub active_tone_idx: usize,
+    pub tone_category_idx: usize,
+    pub tone_browser_open: bool,
+    piano_next_beat_ms: f64,
+    piano_beat_cursor: u32,
+
     // Rhythm evaluation, dynamics & retrospective replay (Phase 3)
     pub rhythm: RhythmEvaluator,
     pub replay: MidiReplayBuffer,
@@ -525,6 +532,19 @@ impl Default for StudioApp {
             transport_kind: MidiTransportKind::Unknown,
             midi_notice: None,
             transport_tracker: TimingLatticeTracker::default(),
+            metronome_engine: MetronomeEngine::App,
+            roland_synced: false,
+            roland_master_volume: 100,
+            roland_key_touch: 3,
+            roland_brilliance: 0,
+            roland_ambience: 4,
+            roland_metronome_volume: 6,
+            roland_metronome_tone: 0,
+            active_tone_idx: 0,
+            tone_category_idx: 0,
+            tone_browser_open: false,
+            piano_next_beat_ms: 0.0,
+            piano_beat_cursor: 0,
             rhythm: RhythmEvaluator::default(),
             replay: MidiReplayBuffer::default(),
             replay_playing: false,
@@ -882,6 +902,7 @@ impl StudioApp {
     pub fn enter_rhythm_scene(&mut self) {
         self.enter_playing_scene();
         self.midi_connected = true;
+        self.roland_synced = true;
         self.transport_kind = MidiTransportKind::Usb;
         self.rhythm.seed_demo();
         self.replay.seed_demo();
@@ -976,6 +997,7 @@ impl StudioApp {
         self.enter_piano_scene();
         self.midi_drawer_open = true;
         self.midi_connected = true;
+        self.roland_synced = true;
         self.transport_kind = MidiTransportKind::Usb;
         self.midi_inputs = vec![MidiPortDescriptor {
             id: "in:FP-30X".to_string(),
@@ -1051,6 +1073,7 @@ impl StudioApp {
                 }
                 if let Some(out_id) = Self::pick_preferred_port(&self.midi_outputs) {
                     self.select_midi_output(Some(out_id));
+                    self.send_roland_auto_sync();
                 }
                 tx.wake_after_key(MIDI_WAKE_KEY, Duration::from_millis(8));
             }
@@ -1091,11 +1114,109 @@ impl StudioApp {
 
     pub fn set_keyboard_mode(&mut self, mode: KeyboardMode) {
         self.keyboard_mode = mode;
+        if self.midi_connected && !self.headless_scene {
+            let _ = self
+                .midi
+                .send_frames(vec![roland::build_keyboard_mode_set(mode.index() as u8)]);
+        }
     }
 
     pub fn nudge_split_point(&mut self, delta: i16) {
         let next = (self.split_point_midi as i16 + delta).clamp(24, 96) as u8;
         self.split_point_midi = next;
+        if self.midi_connected && !self.headless_scene {
+            let _ = self
+                .midi
+                .send_frames(vec![roland::build_split_point_set(next)]);
+        }
+    }
+
+    pub fn select_roland_tone(&mut self, global_idx: usize) {
+        let Some(&tone) = crate::roland_tones::ALL_TONES.get(global_idx) else {
+            return;
+        };
+        self.active_tone_idx = global_idx;
+        self.tone_category_idx = tone.category_idx as usize;
+        if !self.midi_connected || self.headless_scene {
+            return;
+        }
+        let frames = roland::roland_tone_frames(tone, FP30X_DEFAULT_OUT_CHANNEL);
+        if self.midi.send_frames(frames) {
+            self.midi_notice = Some(format!("Tono: {}", tone.name));
+        }
+    }
+
+    pub fn select_quick_tone(&mut self, idx: usize) {
+        self.select_roland_tone(idx);
+    }
+
+    pub fn nudge_roland_master_volume(&mut self, delta: i16) {
+        let next = (self.roland_master_volume as i16 + delta).clamp(0, 100) as u8;
+        self.roland_master_volume = next;
+        if self.midi_connected && !self.headless_scene {
+            let _ = self
+                .midi
+                .send_frames(vec![roland::build_master_volume_set(next)]);
+        }
+    }
+
+    pub fn set_roland_key_touch(&mut self, val: u8) {
+        self.roland_key_touch = val.min(5);
+        if self.midi_connected && !self.headless_scene {
+            let _ = self
+                .midi
+                .send_frames(vec![roland::build_key_touch_set(self.roland_key_touch)]);
+        }
+    }
+
+    pub fn set_roland_brilliance(&mut self, val: i8) {
+        self.roland_brilliance = val.clamp(-1, 1);
+        if self.midi_connected && !self.headless_scene {
+            let _ = self
+                .midi
+                .send_frames(vec![roland::build_brilliance_set(self.roland_brilliance)]);
+        }
+    }
+
+    pub fn nudge_roland_ambience(&mut self, delta: i16) {
+        let next = (self.roland_ambience as i16 + delta).clamp(0, 10) as u8;
+        self.roland_ambience = next;
+        if self.midi_connected && !self.headless_scene {
+            let _ = self
+                .midi
+                .send_frames(vec![roland::build_ambience_set(next)]);
+        }
+    }
+
+    pub fn set_roland_metronome_tone(&mut self, val: u8) {
+        self.roland_metronome_tone = val.min(3);
+        if self.midi_connected && !self.headless_scene {
+            let _ = self.midi.send_frames(vec![roland::build_metronome_tone_set(
+                self.roland_metronome_tone,
+            )]);
+        }
+    }
+
+    pub fn nudge_roland_metronome_volume(&mut self, delta: i16) {
+        let next = (self.roland_metronome_volume as i16 + delta).clamp(0, 10) as u8;
+        self.roland_metronome_volume = next;
+        if self.midi_connected && !self.headless_scene {
+            let _ = self
+                .midi
+                .send_frames(vec![roland::build_metronome_volume_set(next)]);
+        }
+    }
+
+    pub fn send_roland_auto_sync(&mut self) {
+        if !self.midi_connected || self.selected_output.is_none() || self.headless_scene {
+            return;
+        }
+        let mut frames = Vec::with_capacity(12);
+        frames.push(roland::build_app_connect_handshake());
+        frames.extend(roland::build_piano_settings_read_requests());
+        if self.midi.send_frames(frames) {
+            self.midi_notice = Some("Auto-sync RQ1 enviado al FP-30X".to_string());
+        }
     }
 
     pub fn send_roland_handshake(&mut self) {
@@ -1103,12 +1224,7 @@ impl StudioApp {
             self.midi_notice = Some("Conecta una salida MIDI primero".to_string());
             return;
         }
-        let ok = self.midi.send_frames(vec![build_app_connect_handshake()]);
-        self.midi_notice = Some(if ok {
-            "Handshake SysEx enviado al FP-30X".to_string()
-        } else {
-            "No se pudo enviar SysEx".to_string()
-        });
+        self.send_roland_auto_sync();
     }
 
     pub fn send_test_note_ping(&mut self) {
@@ -1161,8 +1277,88 @@ impl StudioApp {
                 self.active_notes.clear();
                 true
             }
+            0xf0 => self.handle_roland_sysex(&msg.data),
             _ => false,
         }
+    }
+
+    fn handle_roland_sysex(&mut self, raw: &[u8]) -> bool {
+        let Some(dt1) = roland::parse_roland_dt1(raw) else {
+            return false;
+        };
+        self.roland_synced = true;
+        match dt1.address {
+            [0x01, 0x00, 0x02, 0x00] if !dt1.data.is_empty() => {
+                if let Some(mode) = KeyboardMode::from_index(dt1.data[0] as usize) {
+                    self.keyboard_mode = mode;
+                    return true;
+                }
+            }
+            [0x01, 0x00, 0x02, 0x01] if !dt1.data.is_empty() => {
+                self.split_point_midi = dt1.data[0].clamp(21, 108);
+                return true;
+            }
+            [0x01, 0x00, 0x02, 0x07] if dt1.data.len() >= 3 => {
+                let cat = dt1.data[0];
+                let t_idx = (dt1.data[1] as u16) * 128 + dt1.data[2] as u16;
+                if let Some((global_idx, tone)) = crate::roland_tones::ALL_TONES
+                    .iter()
+                    .enumerate()
+                    .find(|(_, t)| t.category_idx == cat && t.tone_idx == t_idx)
+                {
+                    self.active_tone_idx = global_idx;
+                    self.tone_category_idx = tone.category_idx as usize;
+                    return true;
+                }
+            }
+            [0x01, 0x00, 0x02, 0x13] if !dt1.data.is_empty() => {
+                self.roland_master_volume = dt1.data[0].min(100);
+                return true;
+            }
+            [0x01, 0x00, 0x02, 0x1d] if !dt1.data.is_empty() => {
+                self.roland_key_touch = dt1.data[0].min(5);
+                return true;
+            }
+            [0x01, 0x00, 0x02, 0x1c] if !dt1.data.is_empty() => {
+                self.roland_brilliance = (dt1.data[0] as i8 - 64).clamp(-1, 1);
+                return true;
+            }
+            [0x01, 0x00, 0x02, 0x1a] if !dt1.data.is_empty() => {
+                self.roland_ambience = dt1.data[0].min(10);
+                return true;
+            }
+            [0x01, 0x00, 0x02, 0x21] if !dt1.data.is_empty() => {
+                self.roland_metronome_volume = dt1.data[0].min(10);
+                return true;
+            }
+            [0x01, 0x00, 0x02, 0x22] if !dt1.data.is_empty() => {
+                self.roland_metronome_tone = dt1.data[0].min(3);
+                return true;
+            }
+            [0x01, 0x00, 0x01, 0x08] if dt1.data.len() >= 2 => {
+                let bpm = (dt1.data[0] as u16) * 128 + dt1.data[1] as u16;
+                if (BPM_MIN..=BPM_MAX).contains(&bpm) {
+                    self.bpm = bpm;
+                    return true;
+                }
+            }
+            [0x01, 0x00, 0x01, 0x0f] if !dt1.data.is_empty() => {
+                if self.metronome_engine == MetronomeEngine::Piano {
+                    let on = dt1.data[0] != 0;
+                    if on && !self.playing {
+                        self.playing = true;
+                        self.piano_beat_cursor = 0;
+                        self.piano_next_beat_ms = clock::now_ms();
+                    } else if !on && self.playing {
+                        self.playing = false;
+                        self.beat_flash_active = false;
+                    }
+                    return true;
+                }
+            }
+            _ => {}
+        }
+        false
     }
 
     fn effective_steps_per_bar(&self) -> u32 {
@@ -1213,6 +1409,27 @@ impl StudioApp {
         self.beat_flash_until_ms = 0.0;
         self.is_gap_bar = false;
 
+        if self.metronome_engine == MetronomeEngine::Piano {
+            if !self.midi_connected || self.selected_output.is_none() {
+                self.playing = false;
+                self.status_notice = Some("Conecta el FP-30X para usar su metrónomo".to_string());
+                return;
+            }
+            let frames = vec![
+                roland::build_metronome_tempo_set(self.bpm),
+                roland::build_metronome_beat_set(self.time_signature.beats),
+                roland::build_metronome_switch_set(true),
+            ];
+            let _ = self.midi.send_frames(frames);
+            let now = clock::now_ms();
+            self.playing = true;
+            self.piano_beat_cursor = 0;
+            self.piano_next_beat_ms = now;
+            self.status_notice = None;
+            tx.wake_after_key(BEAT_WAKE_KEY, Duration::from_millis(4));
+            return;
+        }
+
         let tick_tx = self.tick_tx.clone();
         let res = self.audio.start(
             self.bpm as f32,
@@ -1238,6 +1455,11 @@ impl StudioApp {
     }
 
     pub fn stop_metronome(&mut self, tx: &mut Tx) {
+        if self.metronome_engine == MetronomeEngine::Piano && self.midi_connected {
+            let _ = self
+                .midi
+                .send_frames(vec![roland::build_metronome_switch_set(false)]);
+        }
         let _ = self.audio.stop();
         self.playing = false;
         self.pending_pulses.clear();
@@ -1249,11 +1471,31 @@ impl StudioApp {
         tx.cancel_wake(BEAT_WAKE_KEY);
     }
 
+    pub fn set_metronome_engine(&mut self, engine: MetronomeEngine, tx: &mut Tx) {
+        if self.metronome_engine == engine {
+            return;
+        }
+        let was_playing = self.playing;
+        if was_playing {
+            self.stop_metronome(tx);
+        }
+        self.metronome_engine = engine;
+        if was_playing {
+            self.start_metronome(tx);
+        }
+    }
+
     pub fn set_bpm(&mut self, bpm: u16) {
         let clamped = bpm.clamp(BPM_MIN, BPM_MAX);
         self.bpm = clamped;
-        if self.playing && !self.headless_scene {
-            let _ = self.audio.set_bpm(clamped as f32);
+        if !self.headless_scene {
+            if self.metronome_engine == MetronomeEngine::Piano && self.midi_connected {
+                let _ = self
+                    .midi
+                    .send_frames(vec![roland::build_metronome_tempo_set(clamped)]);
+            } else if self.playing {
+                let _ = self.audio.set_bpm(clamped as f32);
+            }
         }
     }
 
@@ -1306,10 +1548,18 @@ impl StudioApp {
             *first = Accent::Accent;
         }
         if self.playing && !self.headless_scene {
-            let _ = self
-                .audio
-                .set_time_signature(self.effective_steps_per_bar(), self.subdivision.max(1));
-            self.sync_audio_sound();
+            if self.metronome_engine == MetronomeEngine::Piano && self.midi_connected {
+                let _ = self
+                    .midi
+                    .send_frames(vec![roland::build_metronome_beat_set(
+                        self.time_signature.beats,
+                    )]);
+            } else {
+                let _ = self
+                    .audio
+                    .set_time_signature(self.effective_steps_per_bar(), self.subdivision.max(1));
+                self.sync_audio_sound();
+            }
         }
     }
 
@@ -1323,10 +1573,18 @@ impl StudioApp {
     pub fn set_subdivision(&mut self, sub: u32) {
         self.subdivision = sub.clamp(1, 4);
         if self.playing && !self.headless_scene {
-            let _ = self
-                .audio
-                .set_time_signature(self.effective_steps_per_bar(), self.subdivision.max(1));
-            self.sync_audio_sound();
+            if self.metronome_engine == MetronomeEngine::Piano && self.midi_connected {
+                let _ = self
+                    .midi
+                    .send_frames(vec![roland::build_metronome_beat_set(
+                        self.time_signature.beats,
+                    )]);
+            } else {
+                let _ = self
+                    .audio
+                    .set_time_signature(self.effective_steps_per_bar(), self.subdivision.max(1));
+                self.sync_audio_sound();
+            }
         }
     }
 
@@ -1446,43 +1704,67 @@ impl StudioApp {
         }
 
         if self.playing {
-            let sub = self.subdivision.max(1);
-            while let Some(front) = self.pending_pulses.front() {
-                if now_ms + 2.0 >= front.due_ms {
-                    if let Some(p) = self.pending_pulses.pop_front() {
-                        let main_beat = p.beat / sub;
-                        self.current_beat = Some(main_beat);
-                        self.current_bar = p.bar;
-                        self.is_gap_bar = self.gap_pattern > 0
-                            && (p.bar % (self.gap_pattern + 1)) == self.gap_pattern;
-                        let is_sub = sub > 1 && (p.beat % sub) != 0;
-                        if !is_sub {
-                            self.beat_flash_active = true;
-                            self.beat_flash_until_ms = now_ms + 130.0;
-                            self.rhythm.record_beat(p.due_ms);
-                        }
-                        changed = true;
-                    }
-                } else {
-                    break;
+            if self.metronome_engine == MetronomeEngine::Piano {
+                let beat_period_ms = 60_000.0 / (self.bpm.max(30) as f64);
+                let beats = self.time_signature.beats.max(1);
+                if now_ms >= self.piano_next_beat_ms {
+                    let cur = self.piano_beat_cursor % beats;
+                    self.current_beat = Some(cur);
+                    self.beat_flash_active = true;
+                    self.beat_flash_until_ms = now_ms + 130.0;
+                    self.rhythm.record_beat(now_ms);
+                    self.piano_beat_cursor = (cur + 1) % beats;
+                    self.piano_next_beat_ms = now_ms + beat_period_ms;
+                    changed = true;
                 }
-            }
+                if self.beat_flash_active && now_ms >= self.beat_flash_until_ms {
+                    self.beat_flash_active = false;
+                    changed = true;
+                }
+                let mut next_wake_ms = (self.piano_next_beat_ms - now_ms).clamp(1.0, 20.0);
+                if self.beat_flash_active {
+                    next_wake_ms = next_wake_ms.min((self.beat_flash_until_ms - now_ms).max(1.0));
+                }
+                tx.wake_after_key(BEAT_WAKE_KEY, Duration::from_secs_f64(next_wake_ms / 1000.0));
+            } else {
+                let sub = self.subdivision.max(1);
+                while let Some(front) = self.pending_pulses.front() {
+                    if now_ms + 2.0 >= front.due_ms {
+                        if let Some(p) = self.pending_pulses.pop_front() {
+                            let main_beat = p.beat / sub;
+                            self.current_beat = Some(main_beat);
+                            self.current_bar = p.bar;
+                            self.is_gap_bar = self.gap_pattern > 0
+                                && (p.bar % (self.gap_pattern + 1)) == self.gap_pattern;
+                            let is_sub = sub > 1 && (p.beat % sub) != 0;
+                            if !is_sub {
+                                self.beat_flash_active = true;
+                                self.beat_flash_until_ms = now_ms + 130.0;
+                                self.rhythm.record_beat(p.due_ms);
+                            }
+                            changed = true;
+                        }
+                    } else {
+                        break;
+                    }
+                }
 
-            if self.beat_flash_active && now_ms >= self.beat_flash_until_ms {
-                self.beat_flash_active = false;
-                changed = true;
-            }
+                if self.beat_flash_active && now_ms >= self.beat_flash_until_ms {
+                    self.beat_flash_active = false;
+                    changed = true;
+                }
 
-            // Wake precisely for the next audible beat (or flash-off), capped at 8 ms
-            // so newly arriving cpal ticks are noticed promptly without busy-spinning.
-            let mut next_wake_ms: f64 = 8.0;
-            if let Some(front) = self.pending_pulses.front() {
-                next_wake_ms = next_wake_ms.min((front.due_ms - now_ms).max(1.0));
+                // Wake precisely for the next audible beat (or flash-off), capped at 8 ms
+                // so newly arriving cpal ticks are noticed promptly without busy-spinning.
+                let mut next_wake_ms: f64 = 8.0;
+                if let Some(front) = self.pending_pulses.front() {
+                    next_wake_ms = next_wake_ms.min((front.due_ms - now_ms).max(1.0));
+                }
+                if self.beat_flash_active {
+                    next_wake_ms = next_wake_ms.min((self.beat_flash_until_ms - now_ms).max(1.0));
+                }
+                tx.wake_after_key(BEAT_WAKE_KEY, Duration::from_secs_f64(next_wake_ms / 1000.0));
             }
-            if self.beat_flash_active {
-                next_wake_ms = next_wake_ms.min((self.beat_flash_until_ms - now_ms).max(1.0));
-            }
-            tx.wake_after_key(BEAT_WAKE_KEY, Duration::from_secs_f64(next_wake_ms / 1000.0));
         } else {
             tx.cancel_wake(BEAT_WAKE_KEY);
         }

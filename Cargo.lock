@@ -2152,9 +2152,12 @@ version = "0.1.0"
 dependencies = [
  "anomaly-rune-ui",
  "metronomo-core",
+ "rfd",
  "rune",
  "rune-kit",
  "rune-theme-opencode",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
