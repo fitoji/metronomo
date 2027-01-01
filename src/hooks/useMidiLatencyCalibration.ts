@@ -19,6 +19,7 @@ import {
   matchPingDelta,
 } from '@/lib/midiCalibration';
 import { shouldClusterOnset } from '@/lib/rhythmEval';
+import { getAudioEngineAdapter } from '@/platform';
 
 export type CalibrationMode = 'acoustic' | 'tap';
 export type CalibrationStatus = 'idle' | 'count_in' | 'listening' | 'done' | 'error';
@@ -54,29 +55,6 @@ interface UseMidiLatencyCalibrationOptions {
 
 const FIRST_PING_LEAD_MS = 140;
 const NOISE_FLOOR_WARMUP_MS = 260;
-
-function schedulePingTone(
-  ctx: AudioContext,
-  when: number,
-  options: { frequency: number; peak: number; duration: number; type: OscillatorType },
-  onNodeCreated: (node: AudioScheduledSourceNode) => void
-) {
-  const osc = ctx.createOscillator();
-  const gain = ctx.createGain();
-  osc.type = options.type;
-  osc.frequency.value = options.frequency;
-
-  gain.gain.setValueAtTime(Math.max(0.001, options.peak), when);
-  gain.gain.exponentialRampToValueAtTime(0.001, when + options.duration);
-
-  osc.connect(gain).connect(ctx.destination);
-  osc.start(when);
-  osc.stop(when + options.duration + 0.02);
-  osc.onended = () => {
-    gain.disconnect();
-  };
-  onNodeCreated(osc);
-}
 
 async function probeMicrophoneDetected(): Promise<{
   detected: boolean;
@@ -250,6 +228,7 @@ export function useMidiLatencyCalibration({
       }
     }
     nodesRef.current.clear();
+    getAudioEngineAdapter().clearScheduled();
     setPulseActive(false);
   }, [stopMicStream]);
 
@@ -434,12 +413,12 @@ export function useMidiLatencyCalibration({
         }
 
         const scheduledPings: ScheduledAcousticPing[] = [];
-        const baseAudioTime = ctx.currentTime + FIRST_PING_LEAD_MS / 1000;
+        const audioEngine = getAudioEngineAdapter();
+        void audioEngine.prepare();
         const basePerfTime = performance.now() + FIRST_PING_LEAD_MS;
 
         for (let i = 0; i < ACOUSTIC_PING_COUNT; i += 1) {
           const offsetMs = i * ACOUSTIC_PING_INTERVAL_MS;
-          const whenAudio = baseAudioTime + offsetMs / 1000;
           const sentPerfMs = basePerfTime + offsetMs;
           scheduledPings.push({
             kind: 'audio',
@@ -447,12 +426,13 @@ export function useMidiLatencyCalibration({
             detectedDeltaMs: null,
           });
 
-          schedulePingTone(
-            ctx,
-            whenAudio,
-            { frequency: 2250, peak: 0.65, duration: 0.04, type: 'sine' },
-            (node) => nodesRef.current.add(node)
-          );
+          audioEngine.scheduleCalibrationPing({
+            frequency: 2250,
+            peak: 0.65,
+            durationSeconds: 0.04,
+            waveform: 'sine',
+            delayMs: FIRST_PING_LEAD_MS + offsetMs,
+          });
 
           const uiTimer = window.setTimeout(() => {
             if (runIdRef.current !== runId) return;
@@ -562,16 +542,22 @@ export function useMidiLatencyCalibration({
             return;
           }
 
+          const engineOutputLatency = audioEngine.getOutputLatencyMs();
           const outputLatencyMs =
-            typeof ctx.outputLatency === 'number' && Number.isFinite(ctx.outputLatency)
-              ? ctx.outputLatency * 1000
-              : 0;
+            engineOutputLatency > 0
+              ? engineOutputLatency
+              : typeof ctx.outputLatency === 'number' && Number.isFinite(ctx.outputLatency)
+                ? ctx.outputLatency * 1000
+                : 0;
+          const engineBaseLatency = audioEngine.getBaseLatencyMs();
           const baseLatencyMs =
-            typeof ctx.baseLatency === 'number' &&
-            Number.isFinite(ctx.baseLatency) &&
-            ctx.baseLatency > 0
-              ? Math.min(35, Math.max(6, ctx.baseLatency * 1000))
-              : DEFAULT_MIC_LATENCY_ESTIMATE_MS;
+            engineBaseLatency > 0
+              ? Math.min(35, Math.max(6, engineBaseLatency))
+              : typeof ctx.baseLatency === 'number' &&
+                  Number.isFinite(ctx.baseLatency) &&
+                  ctx.baseLatency > 0
+                ? Math.min(35, Math.max(6, ctx.baseLatency * 1000))
+                : DEFAULT_MIC_LATENCY_ESTIMATE_MS;
 
           const extraAudioLag = audioRes
             ? Math.max(0, audioRes.offsetMs - baseLatencyMs - outputLatencyMs)
@@ -637,15 +623,9 @@ export function useMidiLatencyCalibration({
 
       onBeforeStartRef.current?.();
 
-      const ctx = await getOrCreateAudioContext();
-      if (!ctx || runIdRef.current !== runId) {
-        if (runIdRef.current === runId) {
-          setStatus('error');
-          setStatusText(null);
-          setErrorMessage('No se pudo iniciar el audio para enviar el ping.');
-        }
-        return;
-      }
+      const audioEngine = getAudioEngineAdapter();
+      await audioEngine.prepare();
+      if (runIdRef.current !== runId) return;
 
       activeTapRef.current = true;
       measurePingTimesRef.current = [];
@@ -654,30 +634,34 @@ export function useMidiLatencyCalibration({
       lastRawDeltaMsRef.current = null;
       lastClusterStartRef.current = null;
 
-      const outputLatencyMs =
-        typeof ctx.outputLatency === 'number' && Number.isFinite(ctx.outputLatency)
-          ? ctx.outputLatency * 1000
-          : 0;
-      const baseAudioTime = ctx.currentTime + FIRST_PING_LEAD_MS / 1000;
+      const outputLatencyMs = audioEngine.getOutputLatencyMs();
       const basePerfTime = performance.now() + FIRST_PING_LEAD_MS;
 
       for (let i = 0; i < CALIBRATION_TOTAL_PINGS; i += 1) {
         const offsetMs = i * CALIBRATION_PING_INTERVAL_MS;
         const isMeasurePing = i >= CALIBRATION_COUNT_IN_PINGS;
-        const whenAudio = baseAudioTime + offsetMs / 1000;
         const targetPerfMs = basePerfTime + offsetMs + outputLatencyMs;
 
         if (isMeasurePing) {
           measurePingTimesRef.current.push(targetPerfMs);
         }
 
-        schedulePingTone(
-          ctx,
-          whenAudio,
+        audioEngine.scheduleCalibrationPing(
           isMeasurePing
-            ? { frequency: 1120, peak: 0.55, duration: 0.075, type: 'triangle' }
-            : { frequency: 620, peak: 0.3, duration: 0.06, type: 'sine' },
-          (node) => nodesRef.current.add(node)
+            ? {
+                frequency: 1120,
+                peak: 0.55,
+                durationSeconds: 0.075,
+                waveform: 'triangle',
+                delayMs: FIRST_PING_LEAD_MS + offsetMs,
+              }
+            : {
+                frequency: 620,
+                peak: 0.3,
+                durationSeconds: 0.06,
+                waveform: 'sine',
+                delayMs: FIRST_PING_LEAD_MS + offsetMs,
+              }
         );
 
         const uiDelay = Math.max(0, FIRST_PING_LEAD_MS + offsetMs + outputLatencyMs);

@@ -1,0 +1,35 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Metrónomo Fito",
+  "version": "0.23.1",
+  "identifier": "com.fito.metronomo",
+  "build": {
+    "beforeDevCommand": "pnpm dev",
+    "devUrl": "http://localhost:5173",
+    "beforeBuildCommand": "pnpm build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Metrónomo Fito",
+        "width": 1280,
+        "height": 860,
+        "minWidth": 820,
+        "minHeight": 640
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "../public/icon-192.png",
+      "../public/icon-512.png",
+      "../public/favicon.ico"
+    ]
+  }
+}

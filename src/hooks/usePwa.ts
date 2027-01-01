@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { registerSW } from 'virtual:pwa-register';
+import { isTauriRuntime } from '@/platform';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -29,6 +30,7 @@ export function usePwa() {
   const updateSwRef = useRef<((reloadPage?: boolean) => Promise<void>) | null>(null);
 
   useEffect(() => {
+    if (isTauriRuntime()) return;
     const updateSW = registerSW({
       immediate: true,
       onNeedRefresh() {
@@ -52,6 +54,7 @@ export function usePwa() {
   }, []);
 
   useEffect(() => {
+    if (isTauriRuntime()) return;
     const handleBeforeInstallPrompt = (event: Event) => {
       event.preventDefault();
       setInstallEvent(event as BeforeInstallPromptEvent);
