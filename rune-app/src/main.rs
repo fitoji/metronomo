@@ -1,9 +1,11 @@
 #![forbid(unsafe_code)]
 
 mod midi_drawer;
+mod midi_replay;
 mod midi_transport;
 mod piano;
 mod practice;
+mod rhythm_eval;
 mod state;
 
 use anomaly_rune_ui::surface::SurfaceLevel;
@@ -222,6 +224,7 @@ fn spec() -> AppSpec<StudioApp> {
             ("dark", |s| s.dark = Some(true)),
             ("light", |s| s.dark = Some(false)),
             ("playing", |s| s.enter_playing_scene()),
+            ("rhythm", |s| s.enter_rhythm_scene()),
             ("piano", |s| s.enter_piano_scene()),
             ("piano-88", |s| {
                 s.enter_piano_scene();

@@ -5,12 +5,14 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use metronomo_core::audio::{AudioEngine, AudioSoundConfig, NativeAudioTick};
 use metronomo_core::clock;
-use metronomo_core::db::{PracticeDb, SavePracticeSessionInput};
+use metronomo_core::db::{PracticeDb, SaveMidiSessionInput, SavePracticeSessionInput};
 use metronomo_core::midi::{MidiEngine, MidiNotePingOptions, MidiPortDescriptor, NativeMidiMessage};
 use metronomo_core::storage;
 use rune::{Tx, WakeKey};
 
+use crate::midi_replay::MidiReplayBuffer;
 use crate::midi_transport::{MidiTransportKind, TimingLatticeTracker};
+use crate::rhythm_eval::RhythmEvaluator;
 
 const BEAT_WAKE_KEY: WakeKey = WakeKey::new(0x4D45_5452_0001);
 const TIMER_WAKE_KEY: WakeKey = WakeKey::new(0x4D45_5452_0002);
@@ -400,6 +402,12 @@ pub struct StudioApp {
     pub midi_notice: Option<String>,
     transport_tracker: TimingLatticeTracker,
 
+    // Rhythm evaluation, dynamics & retrospective replay (Phase 3)
+    pub rhythm: RhythmEvaluator,
+    pub replay: MidiReplayBuffer,
+    pub replay_playing: bool,
+    pub session_saved_notice: Option<String>,
+
     // Native Rust core (in-process, zero IPC)
     audio: AudioEngine,
     tick_tx: SyncSender<NativeAudioTick>,
@@ -468,6 +476,10 @@ impl Default for StudioApp {
             transport_kind: MidiTransportKind::Unknown,
             midi_notice: None,
             transport_tracker: TimingLatticeTracker::default(),
+            rhythm: RhythmEvaluator::default(),
+            replay: MidiReplayBuffer::default(),
+            replay_playing: false,
+            session_saved_notice: None,
             audio: AudioEngine::default(),
             tick_tx,
             tick_rx,
@@ -512,6 +524,99 @@ impl StudioApp {
         self.active_notes.insert(60, (92, 0));
         self.active_notes.insert(64, (86, 0));
         self.active_notes.insert(67, (90, 0));
+    }
+
+    pub fn enter_rhythm_scene(&mut self) {
+        self.enter_playing_scene();
+        self.midi_connected = true;
+        self.transport_kind = MidiTransportKind::Usb;
+        self.rhythm.seed_demo();
+        self.replay.seed_demo();
+        self.piano_open = true;
+        self.piano_size = PianoSize::Compact;
+    }
+
+    pub fn play_replay(&mut self) {
+        if self.replay.is_empty() {
+            self.session_saved_notice = Some("Toca algunas notas primero".to_string());
+            return;
+        }
+        let events = self.replay.to_scheduled_events();
+        if self.midi.play_sequence(events) {
+            self.replay_playing = true;
+            self.session_saved_notice = Some("Reproduciendo replay MIDI…".to_string());
+        } else {
+            self.session_saved_notice = Some("Conecta una salida MIDI para replay".to_string());
+        }
+    }
+
+    pub fn stop_replay(&mut self) {
+        let _ = self.midi.stop_sequence();
+        self.replay_playing = false;
+    }
+
+    pub fn clear_rhythm_and_replay(&mut self) {
+        self.rhythm.reset();
+        self.replay.clear();
+        self.replay_playing = false;
+        self.session_saved_notice = None;
+    }
+
+    pub fn export_replay_midi(&mut self) {
+        if self.replay.is_empty() {
+            self.session_saved_notice = Some("Sin notas para exportar".to_string());
+            return;
+        }
+        let bytes = self.replay.to_smf_bytes(self.bpm);
+        let default_name = format!("replay-{}bpm.mid", self.bpm);
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter("MIDI", &["mid"])
+            .set_file_name(&default_name)
+            .save_file()
+        {
+            match std::fs::write(&path, bytes) {
+                Ok(()) => {
+                    self.session_saved_notice = Some("Archivo .mid guardado".to_string());
+                }
+                Err(err) => {
+                    self.session_saved_notice = Some(err.to_string());
+                }
+            }
+        }
+    }
+
+    pub fn save_midi_session(&mut self) {
+        let summary = self.rhythm.summary();
+        if summary.notes_evaluated == 0 {
+            self.session_saved_notice = Some("Sin notas evaluadas".to_string());
+            return;
+        }
+        let Some(db) = self.db.as_ref() else {
+            self.session_saved_notice = Some("Base de datos no disponible".to_string());
+            return;
+        };
+        let input = SaveMidiSessionInput {
+            bpm: self.bpm as f64,
+            avg_offset_ms: summary.avg_offset_ms,
+            std_dev_ms: summary.std_dev_ms,
+            accuracy_pct: summary.accuracy_pct,
+            notes_evaluated: summary.notes_evaluated as f64,
+            repertoire_item_id: None,
+            transport: Some(self.transport_kind.as_db_str().to_string()),
+        };
+        match db.save_midi_session(&self.active_user, input) {
+            Ok(_) => {
+                self.session_saved_notice = Some("Sesión MIDI guardada".to_string());
+            }
+            Err(err) => {
+                self.session_saved_notice = Some(err);
+            }
+        }
+    }
+
+    pub fn nudge_calibration(&mut self, delta_ms: f64) {
+        self.rhythm.calibration_offset_ms =
+            (self.rhythm.calibration_offset_ms + delta_ms).clamp(-150.0, 150.0);
     }
 
     pub fn enter_midi_drawer_scene(&mut self) {
@@ -682,14 +787,21 @@ impl StudioApp {
                 if vel > 0 {
                     self.active_notes.insert(note, (vel, channel));
                     self.transport_kind = self.transport_tracker.record(msg.native_ms);
+                    self.replay.note_on(note, channel, vel, msg.native_ms);
+                    if self.playing {
+                        self.rhythm.record_note_on(msg.native_ms, self.bpm);
+                    }
                 } else {
                     self.active_notes.remove(&note);
+                    self.replay.note_off(note, channel, None, msg.native_ms);
                 }
                 true
             }
             0x80 if msg.data.len() >= 2 => {
                 let note = msg.data[1];
+                let rel_vel = msg.data.get(2).copied();
                 self.active_notes.remove(&note);
+                self.replay.note_off(note, channel, rel_vel, msg.native_ms);
                 true
             }
             0xb0 if msg.data.len() >= 3 && (msg.data[1] == 120 || msg.data[1] == 123) => {
@@ -992,6 +1104,7 @@ impl StudioApp {
                         if !is_sub {
                             self.beat_flash_active = true;
                             self.beat_flash_until_ms = now_ms + 130.0;
+                            self.rhythm.record_beat(p.due_ms);
                         }
                         changed = true;
                     }

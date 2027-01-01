@@ -4,6 +4,7 @@ use anomaly_rune_ui::{
 };
 use rune::{Color, El, Tx, col, el, row, text};
 
+use crate::rhythm_eval::TimingJudgment;
 use crate::state::{
     Accent, GAP_PATTERNS, MetronomeSound, SUBDIVISIONS, StudioApp, TEMPO_PRESETS, TimeSignature,
     TimerMode,
@@ -239,6 +240,160 @@ fn pomodoro_pill(s: &StudioApp, p: Paint) -> El {
     surface::apply(r, p, SurfaceLevel::Card, 999.0)
 }
 
+fn rhythm_band(s: &StudioApp, p: Paint) -> El {
+    let summary = s.rhythm.summary();
+    let dyn_summary = s.replay.summarize_dynamics();
+    let dark = p.dark();
+
+    let bar_w = 240.0;
+    let track_bg = if dark { p.k.light(0.08) } else { p.k.dark_a(0.08) };
+    let center_bg = Color::srgb(0x22_c5_5e).alpha(0.22);
+
+    let mut timeline = el()
+        .key("rhythm-track")
+        .w(bar_w)
+        .h(18.0)
+        .radius(9.0)
+        .fill(track_bg)
+        .child(
+            el().key("rhythm-ontime-zone")
+                .w_frac(35.0 / 100.0)
+                .h(18.0)
+                .radius(9.0)
+                .fill(center_bg)
+                .absolute_frac(0.5 - (35.0 / 200.0), 0.0),
+        )
+        .child(
+            el().key("rhythm-center-line")
+                .w(1.5)
+                .h(18.0)
+                .fill(Color::srgb(0x22_c5_5e).alpha(0.8))
+                .absolute_frac(0.5, 0.0),
+        );
+
+    for (idx, marker) in s.rhythm.markers().iter().enumerate() {
+        let clamped = (marker.offset_ms / 100.0).clamp(-1.0, 1.0) as f32;
+        let x_frac = 0.5 + clamped * 0.46;
+        let dot_color = match marker.judgment {
+            TimingJudgment::OnTime => Color::srgb(0x22_c5_5e),
+            TimingJudgment::Early => Color::srgb(0x3b_82_f6),
+            TimingJudgment::Late => Color::srgb(0xf5_9e_0b),
+        };
+        timeline = timeline.child(
+            el().key(format!("rm-{idx}"))
+                .w(6.0)
+                .h(6.0)
+                .radius(3.0)
+                .fill(dot_color)
+                .absolute_frac(x_frac, 0.33),
+        );
+    }
+
+    let acc_text = if summary.notes_evaluated > 0 {
+        format!("{:.0}%", summary.accuracy_pct)
+    } else {
+        "—".to_string()
+    };
+    let offset_text = if summary.notes_evaluated > 0 {
+        format!("{:+.0} ms", summary.avg_offset_ms)
+    } else {
+        "0 ms".to_string()
+    };
+    let dyn_text = if dyn_summary.note_count > 0 {
+        let legato = dyn_summary
+            .avg_legato_overlap_ms
+            .map(|v| format!(" · {:+.0}ms leg", v))
+            .unwrap_or_default();
+        format!("vel {:.0}{legato}", dyn_summary.mean_velocity)
+    } else {
+        "sin notas".to_string()
+    };
+
+    let mut stats = row()
+        .key("rhythm-stats")
+        .gap(12.0)
+        .center_y()
+        .child(
+            text(acc_text)
+                .key("rhythm-acc")
+                .font(p.tabular(p.strong()))
+                .color(p.text()),
+        )
+        .child(
+            text(offset_text)
+                .key("rhythm-off")
+                .font(p.tabular(p.meta()))
+                .color(p.muted()),
+        )
+        .child(
+            text(dyn_text)
+                .key("rhythm-dyn")
+                .font(p.tabular(p.meta()))
+                .color(p.faint()),
+        );
+
+    if summary.stumbles > 0 {
+        stats = stats.child(
+            StatusPill::new(format!("{} trop.", summary.stumbles))
+                .tone(Tone::Warning)
+                .compact(true)
+                .tabular(true)
+                .build(p),
+        );
+    }
+
+    let actions = row()
+        .key("replay-actions")
+        .gap(6.0)
+        .center_y()
+        .child(
+            Button::new(if s.replay_playing { "Stop" } else { "Replay" })
+                .size(ButtonSize::Small)
+                .tone(ButtonTone::Neutral)
+                .on_press(|s: &mut StudioApp| {
+                    if s.replay_playing {
+                        s.stop_replay();
+                    } else {
+                        s.play_replay();
+                    }
+                })
+                .build(p),
+        )
+        .child(
+            Button::new(".mid")
+                .size(ButtonSize::Small)
+                .tone(ButtonTone::Ghost)
+                .on_press(|s: &mut StudioApp| s.export_replay_midi())
+                .build(p),
+        )
+        .child(
+            Button::new("Guardar")
+                .size(ButtonSize::Small)
+                .tone(ButtonTone::Ghost)
+                .on_press(|s: &mut StudioApp| s.save_midi_session())
+                .build(p),
+        )
+        .child(
+            Button::new("Limpiar")
+                .size(ButtonSize::Small)
+                .tone(ButtonTone::GhostMuted)
+                .on_press(|s: &mut StudioApp| s.clear_rhythm_and_replay())
+                .build(p),
+        );
+
+    let band = row()
+        .key("rhythm-band")
+        .px(14.0)
+        .py(9.0)
+        .gap(14.0)
+        .center_y()
+        .child(timeline)
+        .child(stats)
+        .child(actions);
+
+    surface::apply(band, p, SurfaceLevel::Card, p.m.radii.lg)
+}
+
 pub fn view(s: &StudioApp, p: Paint) -> El {
     let mut bpm_style = p.tabular(p.display());
     bpm_style.size = 112.0;
@@ -342,6 +497,19 @@ pub fn view(s: &StudioApp, p: Paint) -> El {
         .child(tempo_presets_row(s, p))
         .child(control_strip(s, p))
         .child(pomodoro_pill(s, p));
+
+    if s.midi_connected || s.rhythm.summary().notes_evaluated > 0 || !s.replay.is_empty() {
+        content = content.child(rhythm_band(s, p));
+    }
+
+    if let Some(notice) = &s.session_saved_notice {
+        content = content.child(
+            text(notice.clone())
+                .key("session-notice")
+                .font(p.meta())
+                .color(p.muted()),
+        );
+    }
 
     if let Some(notice) = &s.status_notice {
         content = content.child(

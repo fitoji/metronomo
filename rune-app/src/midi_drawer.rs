@@ -238,6 +238,64 @@ pub fn view(s: &StudioApp, p: Paint) -> El {
         p.m.radii.md,
     );
 
+    let cal_card = surface::apply(
+        col()
+            .key("cal-card")
+            .w_full()
+            .padding(12.0)
+            .gap(8.0)
+            .child(section_header("cal-hdr", "CALIBRACIÓN", p))
+            .child(
+                row()
+                    .key("cal-row")
+                    .w_full()
+                    .center_y()
+                    .justify_between()
+                    .child(
+                        text(format!("Offset: {:+.0} ms", s.rhythm.calibration_offset_ms))
+                            .key("cal-val")
+                            .font(p.tabular(p.meta()))
+                            .color(p.text()),
+                    )
+                    .child(
+                        row()
+                            .key("cal-btns")
+                            .gap(4.0)
+                            .child(
+                                Button::new("−5")
+                                    .size(ButtonSize::Small)
+                                    .tone(ButtonTone::Ghost)
+                                    .on_press(|s: &mut StudioApp| s.nudge_calibration(-5.0))
+                                    .build(p),
+                            )
+                            .child(
+                                Button::new("−1")
+                                    .size(ButtonSize::Small)
+                                    .tone(ButtonTone::Neutral)
+                                    .on_press(|s: &mut StudioApp| s.nudge_calibration(-1.0))
+                                    .build(p),
+                            )
+                            .child(
+                                Button::new("+1")
+                                    .size(ButtonSize::Small)
+                                    .tone(ButtonTone::Neutral)
+                                    .on_press(|s: &mut StudioApp| s.nudge_calibration(1.0))
+                                    .build(p),
+                            )
+                            .child(
+                                Button::new("+5")
+                                    .size(ButtonSize::Small)
+                                    .tone(ButtonTone::Ghost)
+                                    .on_press(|s: &mut StudioApp| s.nudge_calibration(5.0))
+                                    .build(p),
+                            ),
+                    ),
+            ),
+        p,
+        SurfaceLevel::Card,
+        p.m.radii.md,
+    );
+
     let mut inner = col()
         .key("midi-drawer-body")
         .w(292.0)
@@ -248,7 +306,8 @@ pub fn view(s: &StudioApp, p: Paint) -> El {
         .child(header)
         .child(connection_actions)
         .child(ports_card)
-        .child(roland_card);
+        .child(roland_card)
+        .child(cal_card);
 
     if let Some(msg) = &s.midi_notice {
         inner = inner.child(
