@@ -1,0 +1,17 @@
+[package]
+name = "metronomo-rune"
+version = "0.1.0"
+description = "Metrónomo Fito - Native macOS UI built with anomalyco/rune & anomaly-rune-ui"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "metronomo-rune"
+path = "src/main.rs"
+
+[dependencies]
+metronomo-core = { workspace = true }
+anomaly-rune-ui = { workspace = true }
+rune = { workspace = true, default-features = true }
+rune-kit = { workspace = true }
+rune-theme-opencode = { workspace = true }

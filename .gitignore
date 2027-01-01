@@ -29,7 +29,8 @@ dist-ssr
 !.env.example
 .cloudflare/
 
-# Tauri & TypeScript build outputs
+# Tauri, Cargo workspace & TypeScript build outputs
+/target/
 src-tauri/target/
 *.tsbuildinfo
 

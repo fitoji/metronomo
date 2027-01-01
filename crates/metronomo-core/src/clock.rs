@@ -14,8 +14,3 @@ pub fn now_ms() -> f64 {
     let origin = START_INSTANT.get_or_init(Instant::now);
     origin.elapsed().as_secs_f64() * 1000.0
 }
-
-#[tauri::command]
-pub fn clock_now_ms() -> f64 {
-    now_ms()
-}

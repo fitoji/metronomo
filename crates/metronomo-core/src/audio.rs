@@ -10,8 +10,8 @@ use std::sync::{Arc, Mutex};
 /// Bound for the realtime audio callback → forwarder thread tick queue.
 /// Large enough to absorb scheduling hiccups, small enough to stay cheap.
 const TICK_QUEUE_CAPACITY: usize = 256;
-use tauri::ipc::Channel;
-use tauri::State;
+
+pub type TickSink = Arc<dyn Fn(NativeAudioTick) + Send + Sync>;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -104,25 +104,24 @@ struct SharedAudio {
     sample_rate: u32,
     pending_voices: Mutex<Vec<Voice>>,
     clear_flag: AtomicBool,
-    tick_channel: Arc<Mutex<Option<Channel<NativeAudioTick>>>>,
+    tick_sink: Arc<Mutex<Option<TickSink>>>,
     tick_sender: SyncSender<NativeAudioTick>,
 }
 
 impl SharedAudio {
     fn new(sample_rate: u32, output_latency_ms: f32) -> Self {
         let (tick_sender, tick_receiver) = sync_channel::<NativeAudioTick>(TICK_QUEUE_CAPACITY);
-        let tick_channel: Arc<Mutex<Option<Channel<NativeAudioTick>>>> =
-            Arc::new(Mutex::new(None));
+        let tick_sink: Arc<Mutex<Option<TickSink>>> = Arc::new(Mutex::new(None));
         // Forward ticks from the realtime audio callback on a dedicated thread so
-        // channel serialization/IPC never blocks the audio render loop.
-        let forward_channel = tick_channel.clone();
+        // callback delivery / serialization never blocks the audio render loop.
+        let forward_sink = tick_sink.clone();
         std::thread::Builder::new()
             .name("metronomo-tick-forward".to_string())
             .spawn(move || {
                 while let Ok(tick) = tick_receiver.recv() {
-                    if let Ok(guard) = forward_channel.lock() {
-                        if let Some(ch) = guard.as_ref() {
-                            let _ = ch.send(tick);
+                    if let Ok(guard) = forward_sink.lock() {
+                        if let Some(sink) = guard.as_ref() {
+                            sink(tick);
                         }
                     }
                 }
@@ -143,7 +142,7 @@ impl SharedAudio {
             sample_rate,
             pending_voices: Mutex::new(Vec::with_capacity(16)),
             clear_flag: AtomicBool::new(false),
-            tick_channel,
+            tick_sink,
             tick_sender,
         }
     }
@@ -163,14 +162,14 @@ impl SharedAudio {
     }
 }
 
-pub struct AudioState {
+pub struct AudioEngine {
     shared: Mutex<Option<Arc<SharedAudio>>>,
     /// Keeps the `!Send` `cpal::Stream` alive on a dedicated owner thread.
     /// Dropping this sender shuts down the audio stream cleanly.
     stream_tx: Mutex<Option<std::sync::mpsc::Sender<()>>>,
 }
 
-impl Default for AudioState {
+impl Default for AudioEngine {
     fn default() -> Self {
         Self {
             shared: Mutex::new(None),
@@ -336,7 +335,7 @@ fn render_stream<T: cpal::FromSample<f32> + cpal::Sample + cpal::SizedSample>(
                                 }
                             }
 
-                            // Render reference for this exact frame; the frontend adds
+                            // Render reference for this exact frame; consumers add
                             // output_latency_ms to get the audible playback instant.
                             let target_native_ms =
                                 callback_native_ms + frame_index as f64 / sample_rate * 1000.0;
@@ -409,231 +408,230 @@ fn render_stream<T: cpal::FromSample<f32> + cpal::Sample + cpal::SizedSample>(
     Ok(stream)
 }
 
-fn ensure_audio_initialized(state: &State<'_, AudioState>) -> Result<Arc<SharedAudio>, String> {
-    let mut shared_guard = state.shared.lock().map_err(|e| e.to_string())?;
-    if let Some(existing) = shared_guard.as_ref() {
-        return Ok(existing.clone());
-    }
-
-    let host = cpal::default_host();
-    let device = host
-        .default_output_device()
-        .ok_or_else(|| "No se encontró dispositivo de salida de audio".to_string())?;
-    let default_config = device.default_output_config().map_err(|e| e.to_string())?;
-    let sample_rate = default_config.sample_rate().0;
-    let output_latency_ms = match default_config.buffer_size() {
-        cpal::SupportedBufferSize::Range { min, .. } => {
-            ((*min as f32) / (sample_rate as f32)) * 1000.0
+impl AudioEngine {
+    fn ensure_initialized(&self) -> Result<Arc<SharedAudio>, String> {
+        let mut shared_guard = self.shared.lock().map_err(|e| e.to_string())?;
+        if let Some(existing) = shared_guard.as_ref() {
+            return Ok(existing.clone());
         }
-        cpal::SupportedBufferSize::Unknown => 12.0,
-    };
 
-    let shared = Arc::new(SharedAudio::new(sample_rate, output_latency_ms));
-    let (init_tx, init_rx) = std::sync::mpsc::sync_channel::<Result<(), String>>(1);
-    let (stop_tx, stop_rx) = std::sync::mpsc::channel::<()>();
-    let thread_shared = shared.clone();
-
-    std::thread::Builder::new()
-        .name("metronomo-audio-stream".to_string())
-        .spawn(move || {
-            let result = (|| -> Result<Stream, String> {
-                let host = cpal::default_host();
-                let device = host
-                    .default_output_device()
-                    .ok_or_else(|| "No se encontró dispositivo de salida de audio".to_string())?;
-                let default_config = device.default_output_config().map_err(|e| e.to_string())?;
-                let stream_config = StreamConfig {
-                    channels: default_config.channels(),
-                    sample_rate: default_config.sample_rate(),
-                    buffer_size: BufferSize::Default,
-                };
-                match default_config.sample_format() {
-                    SampleFormat::F32 => {
-                        render_stream::<f32>(&device, &stream_config, thread_shared)
-                    }
-                    SampleFormat::I16 => {
-                        render_stream::<i16>(&device, &stream_config, thread_shared)
-                    }
-                    SampleFormat::U16 => {
-                        render_stream::<u16>(&device, &stream_config, thread_shared)
-                    }
-                    _ => Err("Formato de muestra de audio no soportado".to_string()),
-                }
-            })();
-
-            match result {
-                Ok(_stream) => {
-                    let _ = init_tx.send(Ok(()));
-                    // Block until AudioState drops `stop_tx`, keeping `_stream` alive.
-                    let _ = stop_rx.recv();
-                }
-                Err(err) => {
-                    let _ = init_tx.send(Err(err));
-                }
+        let host = cpal::default_host();
+        let device = host
+            .default_output_device()
+            .ok_or_else(|| "No se encontró dispositivo de salida de audio".to_string())?;
+        let default_config = device.default_output_config().map_err(|e| e.to_string())?;
+        let sample_rate = default_config.sample_rate().0;
+        let output_latency_ms = match default_config.buffer_size() {
+            cpal::SupportedBufferSize::Range { min, .. } => {
+                ((*min as f32) / (sample_rate as f32)) * 1000.0
             }
-        })
-        .map_err(|e| e.to_string())?;
-
-    init_rx
-        .recv()
-        .map_err(|_| "El hilo de audio se cerró inesperadamente".to_string())??;
-
-    let mut tx_guard = state.stream_tx.lock().map_err(|e| e.to_string())?;
-    *tx_guard = Some(stop_tx);
-    *shared_guard = Some(shared.clone());
-
-    Ok(shared)
-}
-
-#[tauri::command]
-pub fn audio_prepare(state: State<'_, AudioState>) -> Result<NativeAudioLatencies, String> {
-    let shared = ensure_audio_initialized(&state)?;
-    let output_latency_ms =
-        f32::from_bits(shared.output_latency_ms_bits.load(Ordering::Relaxed)) as f64;
-    let base_latency_ms =
-        f32::from_bits(shared.base_latency_ms_bits.load(Ordering::Relaxed)) as f64;
-    Ok(NativeAudioLatencies {
-        output_latency_ms,
-        base_latency_ms,
-    })
-}
-
-#[tauri::command]
-pub fn audio_start(
-    state: State<'_, AudioState>,
-    bpm: f32,
-    beats_per_bar: u32,
-    subdivisions: u32,
-    on_tick: Channel<NativeAudioTick>,
-) -> Result<(), String> {
-    let shared = ensure_audio_initialized(&state)?;
-    shared.bpm_bits.store(bpm.clamp(30.0, 300.0).to_bits(), Ordering::Relaxed);
-    shared.beats_per_bar.store(beats_per_bar.max(1), Ordering::Relaxed);
-    shared.subdivisions.store(subdivisions.max(1), Ordering::Relaxed);
-    if let Ok(mut ch) = shared.tick_channel.lock() {
-        *ch = Some(on_tick);
-    }
-    shared.playing.store(true, Ordering::Relaxed);
-    Ok(())
-}
-
-#[tauri::command]
-pub fn audio_stop(state: State<'_, AudioState>) -> Result<(), String> {
-    let shared_guard = state.shared.lock().map_err(|e| e.to_string())?;
-    if let Some(shared) = shared_guard.as_ref() {
-        shared.playing.store(false, Ordering::Relaxed);
-        shared.clear_flag.store(true, Ordering::Relaxed);
-    }
-    Ok(())
-}
-
-#[tauri::command]
-pub fn audio_set_bpm(state: State<'_, AudioState>, bpm: f32) -> Result<(), String> {
-    let shared_guard = state.shared.lock().map_err(|e| e.to_string())?;
-    if let Some(shared) = shared_guard.as_ref() {
-        shared.bpm_bits.store(bpm.clamp(30.0, 300.0).to_bits(), Ordering::Relaxed);
-    }
-    Ok(())
-}
-
-#[tauri::command]
-pub fn audio_set_time_signature(
-    state: State<'_, AudioState>,
-    beats_per_bar: u32,
-    subdivisions: u32,
-) -> Result<(), String> {
-    let shared_guard = state.shared.lock().map_err(|e| e.to_string())?;
-    if let Some(shared) = shared_guard.as_ref() {
-        shared.beats_per_bar.store(beats_per_bar.max(1), Ordering::Relaxed);
-        shared.subdivisions.store(subdivisions.max(1), Ordering::Relaxed);
-    }
-    Ok(())
-}
-
-#[tauri::command]
-pub fn audio_update_sound_config(
-    state: State<'_, AudioState>,
-    config: AudioSoundConfig,
-) -> Result<(), String> {
-    let shared_guard = state.shared.lock().map_err(|e| e.to_string())?;
-    if let Some(shared) = shared_guard.as_ref() {
-        let sound_id = match config.sound.as_str() {
-            "woodblock" => 1,
-            "hihat" => 2,
-            _ => 0,
+            cpal::SupportedBufferSize::Unknown => 12.0,
         };
-        let mut mask = 0u64;
-        for (i, accent) in config.accents.iter().take(16).enumerate() {
-            let code: u64 = match accent.as_str() {
-                "accent" => 1,
-                "mute" => 2,
+
+        let shared = Arc::new(SharedAudio::new(sample_rate, output_latency_ms));
+        let (init_tx, init_rx) = std::sync::mpsc::sync_channel::<Result<(), String>>(1);
+        let (stop_tx, stop_rx) = std::sync::mpsc::channel::<()>();
+        let thread_shared = shared.clone();
+
+        std::thread::Builder::new()
+            .name("metronomo-audio-stream".to_string())
+            .spawn(move || {
+                let result = (|| -> Result<Stream, String> {
+                    let host = cpal::default_host();
+                    let device = host
+                        .default_output_device()
+                        .ok_or_else(|| "No se encontró dispositivo de salida de audio".to_string())?;
+                    let default_config = device.default_output_config().map_err(|e| e.to_string())?;
+                    let stream_config = StreamConfig {
+                        channels: default_config.channels(),
+                        sample_rate: default_config.sample_rate(),
+                        buffer_size: BufferSize::Default,
+                    };
+                    match default_config.sample_format() {
+                        SampleFormat::F32 => {
+                            render_stream::<f32>(&device, &stream_config, thread_shared)
+                        }
+                        SampleFormat::I16 => {
+                            render_stream::<i16>(&device, &stream_config, thread_shared)
+                        }
+                        SampleFormat::U16 => {
+                            render_stream::<u16>(&device, &stream_config, thread_shared)
+                        }
+                        _ => Err("Formato de muestra de audio no soportado".to_string()),
+                    }
+                })();
+
+                match result {
+                    Ok(_stream) => {
+                        let _ = init_tx.send(Ok(()));
+                        // Block until AudioEngine drops `stop_tx`, keeping `_stream` alive.
+                        let _ = stop_rx.recv();
+                    }
+                    Err(err) => {
+                        let _ = init_tx.send(Err(err));
+                    }
+                }
+            })
+            .map_err(|e| e.to_string())?;
+
+        init_rx
+            .recv()
+            .map_err(|_| "El hilo de audio se cerró inesperadamente".to_string())??;
+
+        let mut tx_guard = self.stream_tx.lock().map_err(|e| e.to_string())?;
+        *tx_guard = Some(stop_tx);
+        *shared_guard = Some(shared.clone());
+
+        Ok(shared)
+    }
+
+    pub fn prepare(&self) -> Result<NativeAudioLatencies, String> {
+        let shared = self.ensure_initialized()?;
+        let output_latency_ms =
+            f32::from_bits(shared.output_latency_ms_bits.load(Ordering::Relaxed)) as f64;
+        let base_latency_ms =
+            f32::from_bits(shared.base_latency_ms_bits.load(Ordering::Relaxed)) as f64;
+        Ok(NativeAudioLatencies {
+            output_latency_ms,
+            base_latency_ms,
+        })
+    }
+
+    pub fn start(
+        &self,
+        bpm: f32,
+        beats_per_bar: u32,
+        subdivisions: u32,
+        on_tick: TickSink,
+    ) -> Result<(), String> {
+        let shared = self.ensure_initialized()?;
+        shared
+            .bpm_bits
+            .store(bpm.clamp(30.0, 300.0).to_bits(), Ordering::Relaxed);
+        shared
+            .beats_per_bar
+            .store(beats_per_bar.max(1), Ordering::Relaxed);
+        shared
+            .subdivisions
+            .store(subdivisions.max(1), Ordering::Relaxed);
+        if let Ok(mut sink) = shared.tick_sink.lock() {
+            *sink = Some(on_tick);
+        }
+        shared.playing.store(true, Ordering::Relaxed);
+        Ok(())
+    }
+
+    pub fn stop(&self) -> Result<(), String> {
+        let shared_guard = self.shared.lock().map_err(|e| e.to_string())?;
+        if let Some(shared) = shared_guard.as_ref() {
+            shared.playing.store(false, Ordering::Relaxed);
+            shared.clear_flag.store(true, Ordering::Relaxed);
+        }
+        Ok(())
+    }
+
+    pub fn set_bpm(&self, bpm: f32) -> Result<(), String> {
+        let shared_guard = self.shared.lock().map_err(|e| e.to_string())?;
+        if let Some(shared) = shared_guard.as_ref() {
+            shared
+                .bpm_bits
+                .store(bpm.clamp(30.0, 300.0).to_bits(), Ordering::Relaxed);
+        }
+        Ok(())
+    }
+
+    pub fn set_time_signature(&self, beats_per_bar: u32, subdivisions: u32) -> Result<(), String> {
+        let shared_guard = self.shared.lock().map_err(|e| e.to_string())?;
+        if let Some(shared) = shared_guard.as_ref() {
+            shared
+                .beats_per_bar
+                .store(beats_per_bar.max(1), Ordering::Relaxed);
+            shared
+                .subdivisions
+                .store(subdivisions.max(1), Ordering::Relaxed);
+        }
+        Ok(())
+    }
+
+    pub fn update_sound_config(&self, config: AudioSoundConfig) -> Result<(), String> {
+        let shared_guard = self.shared.lock().map_err(|e| e.to_string())?;
+        if let Some(shared) = shared_guard.as_ref() {
+            let sound_id = match config.sound.as_str() {
+                "woodblock" => 1,
+                "hihat" => 2,
                 _ => 0,
             };
-            mask |= code << (i * 2);
+            let mut mask = 0u64;
+            for (i, accent) in config.accents.iter().take(16).enumerate() {
+                let code: u64 = match accent.as_str() {
+                    "accent" => 1,
+                    "mute" => 2,
+                    _ => 0,
+                };
+                mask |= code << (i * 2);
+            }
+            shared.sound_id.store(sound_id, Ordering::Relaxed);
+            shared
+                .volume_bits
+                .store(config.volume.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+            shared
+                .gap_pattern
+                .store(config.gap_pattern, Ordering::Relaxed);
+            shared.muted.store(config.muted, Ordering::Relaxed);
+            shared.accents_mask.store(mask, Ordering::Relaxed);
         }
-        shared.sound_id.store(sound_id, Ordering::Relaxed);
-        shared.volume_bits.store(config.volume.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
-        shared.gap_pattern.store(config.gap_pattern, Ordering::Relaxed);
-        shared.muted.store(config.muted, Ordering::Relaxed);
-        shared.accents_mask.store(mask, Ordering::Relaxed);
+        Ok(())
     }
-    Ok(())
-}
 
-#[tauri::command]
-pub fn audio_clear_scheduled(state: State<'_, AudioState>) -> Result<(), String> {
-    let shared_guard = state.shared.lock().map_err(|e| e.to_string())?;
-    if let Some(shared) = shared_guard.as_ref() {
-        shared.clear_flag.store(true, Ordering::Relaxed);
+    pub fn clear_scheduled(&self) -> Result<(), String> {
+        let shared_guard = self.shared.lock().map_err(|e| e.to_string())?;
+        if let Some(shared) = shared_guard.as_ref() {
+            shared.clear_flag.store(true, Ordering::Relaxed);
+        }
+        Ok(())
     }
-    Ok(())
-}
 
-#[tauri::command]
-pub fn audio_play_chime(state: State<'_, AudioState>) -> Result<(), String> {
-    let shared = ensure_audio_initialized(&state)?;
-    let sr = shared.sample_rate;
-    let total = ((sr as f32 * 0.45).max(1.0)) as u32;
+    pub fn play_chime(&self) -> Result<(), String> {
+        let shared = self.ensure_initialized()?;
+        let sr = shared.sample_rate;
+        let total = ((sr as f32 * 0.45).max(1.0)) as u32;
 
-    for (idx, freq) in [523.25f32, 659.25f32].iter().enumerate() {
+        for (idx, freq) in [523.25f32, 659.25f32].iter().enumerate() {
+            shared.queue_voice(Voice {
+                active: true,
+                remaining_samples: total,
+                total_samples: total,
+                phase: 0.0,
+                phase_inc: TAU * freq / sr as f32,
+                peak: 0.18,
+                waveform: Waveform::Sine,
+                delay_samples: ((sr as f32 * 0.16) * idx as f32) as u32,
+            });
+        }
+        Ok(())
+    }
+
+    pub fn schedule_calibration_ping(&self, options: CalibrationPingOptions) -> Result<(), String> {
+        let shared = self.ensure_initialized()?;
+        let sr = shared.sample_rate;
+        let total = ((sr as f32 * options.duration_seconds.max(0.01)).max(1.0)) as u32;
+        let delay = ((sr as f64 * (options.delay_ms.max(0.0) / 1000.0)).max(0.0)) as u32;
+        let waveform = if options.waveform == "triangle" {
+            Waveform::Triangle
+        } else {
+            Waveform::Sine
+        };
+
         shared.queue_voice(Voice {
             active: true,
             remaining_samples: total,
             total_samples: total,
             phase: 0.0,
-            phase_inc: TAU * freq / sr as f32,
-            peak: 0.18,
-            waveform: Waveform::Sine,
-            delay_samples: ((sr as f32 * 0.16) * idx as f32) as u32,
+            phase_inc: TAU * options.frequency / sr as f32,
+            peak: options.peak.clamp(0.001, 1.0),
+            waveform,
+            delay_samples: delay,
         });
+        Ok(())
     }
-    Ok(())
-}
-
-#[tauri::command]
-pub fn audio_schedule_calibration_ping(
-    state: State<'_, AudioState>,
-    options: CalibrationPingOptions,
-) -> Result<(), String> {
-    let shared = ensure_audio_initialized(&state)?;
-    let sr = shared.sample_rate;
-    let total = ((sr as f32 * options.duration_seconds.max(0.01)).max(1.0)) as u32;
-    let delay = ((sr as f64 * (options.delay_ms.max(0.0) / 1000.0)).max(0.0)) as u32;
-    let waveform = if options.waveform == "triangle" {
-        Waveform::Triangle
-    } else {
-        Waveform::Sine
-    };
-
-    shared.queue_voice(Voice {
-        active: true,
-        remaining_samples: total,
-        total_samples: total,
-        phase: 0.0,
-        phase_inc: TAU * options.frequency / sr as f32,
-        peak: options.peak.clamp(0.001, 1.0),
-        waveform,
-        delay_samples: delay,
-    });
-    Ok(())
 }

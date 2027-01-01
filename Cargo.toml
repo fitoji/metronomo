@@ -1,0 +1,20 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/metronomo-core",
+    "src-tauri",
+    "rune-app",
+]
+
+[workspace.dependencies]
+metronomo-core = { path = "crates/metronomo-core" }
+anomaly-rune-ui = { git = "https://github.com/anomalyco/anomaly-rune-ui", rev = "ec700cc12c83980e697c991629ae4bbe6259b5e7" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "cf7e7263b8789171999838c47a4253fc6c2857fc", default-features = false }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "cf7e7263b8789171999838c47a4253fc6c2857fc", default-features = false, features = ["extra-widgets"] }
+rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "cf7e7263b8789171999838c47a4253fc6c2857fc" }
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
