@@ -8,6 +8,8 @@ mod practice;
 mod progress;
 mod repertoire;
 mod rhythm_eval;
+mod score;
+mod score_model;
 mod settings_modal;
 mod state;
 
@@ -16,7 +18,7 @@ use anomaly_rune_ui::{
     Button, ButtonSize, ButtonTone, DensityProfile, Paint, Segmented, StatusPill, Tone,
 };
 use metronomo_core::clock;
-use rune::{App, AppSpec, Chrome, Cx, El, Key, KeyEvent, Tx, WindowOptions, col, el, row, text};
+use rune::{App, AppSpec, Chrome, Cx, El, Key, KeyEvent, Tx, WindowOptions, col, el, row};
 use state::{StudioApp, View};
 
 fn on_key(s: &mut StudioApp, ev: &KeyEvent, tx: &mut Tx) -> bool {
@@ -186,26 +188,9 @@ fn view(s: &StudioApp, cx: &mut Cx<StudioApp>) -> El {
 
     let body = match s.view {
         View::Practice => practice::view(s, p),
+        View::Score => score::view(s, p),
         View::Repertoire => repertoire::view(s, p),
         View::Progress => progress::view(s, p),
-        other => col()
-            .key("placeholder-view")
-            .grow(1.0)
-            .w_full()
-            .center()
-            .gap(8.0)
-            .child(
-                text(other.label())
-                    .key("view-title")
-                    .font(p.title())
-                    .color(p.text()),
-            )
-            .child(
-                text("Fase 5: Pentagrama Sol/Fa + MusicXML/MIDI")
-                    .key("view-subtitle")
-                    .font(p.meta())
-                    .color(p.muted()),
-            ),
     };
 
     let mut main_area = col()
@@ -260,7 +245,7 @@ fn spec() -> AppSpec<StudioApp> {
                 s.piano_range = state::PianoRange::Full88;
             }),
             ("midi-drawer", |s| s.enter_midi_drawer_scene()),
-            ("partitura", |s| s.view = View::Score),
+            ("partitura", |s| s.enter_score_scene()),
             ("repertorio", |s| s.enter_repertoire_scene()),
             ("progreso", |s| s.enter_progress_scene()),
             ("settings", |s| s.enter_settings_scene()),

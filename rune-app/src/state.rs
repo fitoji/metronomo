@@ -29,6 +29,7 @@ pub struct RepertoireItem {
 use crate::midi_replay::MidiReplayBuffer;
 use crate::midi_transport::{MidiTransportKind, TimingLatticeTracker};
 use crate::rhythm_eval::RhythmEvaluator;
+use crate::score_model::{AccidentalPref, ClefMode, HandSplitMode, LoadedScore, parse_smf};
 
 const BEAT_WAKE_KEY: WakeKey = WakeKey::new(0x4D45_5452_0001);
 const TIMER_WAKE_KEY: WakeKey = WakeKey::new(0x4D45_5452_0002);
@@ -435,6 +436,13 @@ pub struct StudioApp {
     pub settings_notice: Option<String>,
     pub data_dir: Option<PathBuf>,
 
+    // Score / Grand Staff (Phase 5)
+    pub score_accidental_pref: AccidentalPref,
+    pub score_clef_mode: ClefMode,
+    pub score_hand_split: HandSplitMode,
+    pub loaded_score: Option<LoadedScore>,
+    pub score_measure: usize,
+
     // Native Rust core (in-process, zero IPC)
     audio: AudioEngine,
     tick_tx: SyncSender<NativeAudioTick>,
@@ -530,6 +538,11 @@ impl Default for StudioApp {
             settings_open: false,
             settings_notice: None,
             data_dir,
+            score_accidental_pref: AccidentalPref::Sharps,
+            score_clef_mode: ClefMode::Grand,
+            score_hand_split: HandSplitMode::C4,
+            loaded_score: None,
+            score_measure: 0,
             audio: AudioEngine::default(),
             tick_tx,
             tick_rx,
@@ -750,6 +763,50 @@ impl StudioApp {
                 self.settings_notice = Some(err);
             }
         }
+    }
+
+    pub fn import_score_midi(&mut self) {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("MIDI", &["mid", "midi"])
+            .pick_file()
+        else {
+            return;
+        };
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "partitura.mid".to_string());
+        if let Ok(bytes) = std::fs::read(&path) {
+            if let Ok(score) = parse_smf(&bytes, name) {
+                self.loaded_score = Some(score);
+                self.score_measure = 0;
+            }
+        }
+    }
+
+    pub fn clear_loaded_score(&mut self) {
+        self.loaded_score = None;
+        self.score_measure = 0;
+    }
+
+    pub fn nudge_score_measure(&mut self, delta: i32) {
+        let Some(score) = &self.loaded_score else {
+            return;
+        };
+        let total = score.total_measures();
+        let next = (self.score_measure as i32 + delta).clamp(0, total.saturating_sub(1) as i32);
+        self.score_measure = next as usize;
+    }
+
+    pub fn enter_score_scene(&mut self) {
+        self.headless_scene = true;
+        self.view = View::Score;
+        self.active_notes.insert(48, (82, 0)); // C3
+        self.active_notes.insert(55, (84, 0)); // G3
+        self.active_notes.insert(60, (88, 0)); // C4
+        self.active_notes.insert(64, (90, 0)); // E4
+        self.active_notes.insert(67, (86, 0)); // G4
+        self.active_notes.insert(71, (92, 0)); // B4
     }
 
     pub fn enter_repertoire_scene(&mut self) {
