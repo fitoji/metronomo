@@ -1,5 +1,8 @@
 #![forbid(unsafe_code)]
 
+mod midi_drawer;
+mod midi_transport;
+mod piano;
 mod practice;
 mod state;
 
@@ -30,6 +33,17 @@ fn on_key(s: &mut StudioApp, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
     if matches!(&ev.key, Key::Text(t) if t.eq_ignore_ascii_case("m")) && !ev.mods.cmd && !ev.mods.ctrl {
         s.toggle_mute();
+        return true;
+    }
+    if ev.is_command('p') && !ev.mods.shift && !ev.mods.alt {
+        s.piano_open = !s.piano_open;
+        return true;
+    }
+    if ev.is_command('m') && !ev.mods.shift && !ev.mods.alt {
+        s.midi_drawer_open = !s.midi_drawer_open;
+        if s.midi_drawer_open && !s.midi_connected {
+            s.refresh_midi_ports();
+        }
         return true;
     }
     if ev.is_command('d') && !ev.mods.shift && !ev.mods.alt {
@@ -84,6 +98,39 @@ fn view(s: &StudioApp, cx: &mut Cx<StudioApp>) -> El {
         .on_press(|s: &mut StudioApp| s.dark = Some(!s.dark.unwrap_or(true)))
         .build(p);
 
+    let right_actions = row()
+        .key("topbar-actions")
+        .gap(6.0)
+        .center_y()
+        .child(
+            Button::new("Piano")
+                .size(ButtonSize::Small)
+                .tone(if s.piano_open {
+                    ButtonTone::Neutral
+                } else {
+                    ButtonTone::Ghost
+                })
+                .on_press(|s: &mut StudioApp| s.piano_open = !s.piano_open)
+                .build(p),
+        )
+        .child(
+            Button::new("MIDI")
+                .size(ButtonSize::Small)
+                .tone(if s.midi_drawer_open {
+                    ButtonTone::Neutral
+                } else {
+                    ButtonTone::Ghost
+                })
+                .on_press(|s: &mut StudioApp| {
+                    s.midi_drawer_open = !s.midi_drawer_open;
+                    if s.midi_drawer_open && !s.midi_connected {
+                        s.refresh_midi_ports();
+                    }
+                })
+                .build(p),
+        )
+        .child(theme_btn);
+
     let rule_color = if dark { p.k.light(0.08) } else { p.k.dark_a(0.08) };
     let panel_bg = SurfaceLevel::Panel.fill(p);
     let canvas_bg = if dark {
@@ -104,7 +151,7 @@ fn view(s: &StudioApp, cx: &mut Cx<StudioApp>) -> El {
         .fill(panel_bg)
         .child(switcher)
         .child(status_pill)
-        .child(theme_btn);
+        .child(right_actions);
 
     let topbar_rule = el()
         .key("topbar-rule")
@@ -135,6 +182,27 @@ fn view(s: &StudioApp, cx: &mut Cx<StudioApp>) -> El {
             ),
     };
 
+    let mut main_area = col()
+        .key("main-area")
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
+        .h_full()
+        .clip_x()
+        .child(body);
+    if s.piano_open {
+        main_area = main_area.child(piano::view(s, p));
+    }
+
+    let mut content_row = row()
+        .key("content-row")
+        .grow(1.0)
+        .w_full()
+        .child(main_area);
+    if s.midi_drawer_open {
+        content_row = content_row.child(midi_drawer::view(s, p));
+    }
+
     let window = col()
         .key("root")
         .w_full()
@@ -142,7 +210,7 @@ fn view(s: &StudioApp, cx: &mut Cx<StudioApp>) -> El {
         .fill(canvas_bg)
         .child(topbar)
         .child(topbar_rule)
-        .child(body);
+        .child(content_row);
 
     rune_kit::root(window, Vec::new())
 }
@@ -154,6 +222,12 @@ fn spec() -> AppSpec<StudioApp> {
             ("dark", |s| s.dark = Some(true)),
             ("light", |s| s.dark = Some(false)),
             ("playing", |s| s.enter_playing_scene()),
+            ("piano", |s| s.enter_piano_scene()),
+            ("piano-88", |s| {
+                s.enter_piano_scene();
+                s.piano_range = state::PianoRange::Full88;
+            }),
+            ("midi-drawer", |s| s.enter_midi_drawer_scene()),
             ("partitura", |s| s.view = View::Score),
             ("repertorio", |s| s.view = View::Repertoire),
             ("progreso", |s| s.view = View::Progress),

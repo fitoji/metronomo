@@ -1,4 +1,4 @@
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -6,11 +6,143 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use metronomo_core::audio::{AudioEngine, AudioSoundConfig, NativeAudioTick};
 use metronomo_core::clock;
 use metronomo_core::db::{PracticeDb, SavePracticeSessionInput};
+use metronomo_core::midi::{MidiEngine, MidiNotePingOptions, MidiPortDescriptor, NativeMidiMessage};
 use metronomo_core::storage;
 use rune::{Tx, WakeKey};
 
+use crate::midi_transport::{MidiTransportKind, TimingLatticeTracker};
+
 const BEAT_WAKE_KEY: WakeKey = WakeKey::new(0x4D45_5452_0001);
 const TIMER_WAKE_KEY: WakeKey = WakeKey::new(0x4D45_5452_0002);
+const MIDI_WAKE_KEY: WakeKey = WakeKey::new(0x4D45_5452_0003);
+
+const ROLAND_ID: u8 = 0x41;
+const ROLAND_DEVICE_ID: u8 = 0x10;
+const FP30X_MODEL_ID: [u8; 4] = [0x00, 0x00, 0x00, 0x28];
+const ROLAND_CMD_DT1: u8 = 0x12;
+
+fn roland_checksum(values: &[u8]) -> u8 {
+    let sum: u32 = values.iter().map(|&v| (v & 0x7f) as u32).sum();
+    ((128 - (sum % 128)) % 128) as u8
+}
+
+fn build_roland_dt1(address: [u8; 4], data: &[u8]) -> Vec<u8> {
+    let mut payload = Vec::with_capacity(4 + data.len());
+    for b in address {
+        payload.push(b & 0x7f);
+    }
+    for &b in data {
+        payload.push(b & 0x7f);
+    }
+    let cs = roland_checksum(&payload);
+    let mut frame = Vec::with_capacity(payload.len() + 10);
+    frame.push(0xf0);
+    frame.push(ROLAND_ID);
+    frame.push(ROLAND_DEVICE_ID);
+    frame.extend_from_slice(&FP30X_MODEL_ID);
+    frame.push(ROLAND_CMD_DT1);
+    frame.extend_from_slice(&payload);
+    frame.push(cs);
+    frame.push(0xf7);
+    frame
+}
+
+fn build_app_connect_handshake() -> Vec<u8> {
+    build_roland_dt1([0x01, 0x00, 0x03, 0x06], &[0x01])
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum KeyboardMode {
+    #[default]
+    Single,
+    Split,
+    Dual,
+    Twin,
+}
+
+impl KeyboardMode {
+    pub const ALL: [Self; 4] = [Self::Single, Self::Split, Self::Dual, Self::Twin];
+    pub const LABELS: [&'static str; 4] = ["Single", "Split", "Dual", "Twin"];
+
+    pub fn index(self) -> usize {
+        match self {
+            Self::Single => 0,
+            Self::Split => 1,
+            Self::Dual => 2,
+            Self::Twin => 3,
+        }
+    }
+
+    pub fn from_index(idx: usize) -> Option<Self> {
+        Self::ALL.get(idx).copied()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PianoSize {
+    Compact,
+    #[default]
+    Normal,
+    Tall,
+}
+
+impl PianoSize {
+    pub const ALL: [Self; 3] = [Self::Compact, Self::Normal, Self::Tall];
+    pub const LABELS: [&'static str; 3] = ["Bajo", "Medio", "Alto"];
+
+    pub fn index(self) -> usize {
+        match self {
+            Self::Compact => 0,
+            Self::Normal => 1,
+            Self::Tall => 2,
+        }
+    }
+
+    pub fn from_index(idx: usize) -> Option<Self> {
+        Self::ALL.get(idx).copied()
+    }
+
+    pub fn heights(self) -> (f32, f32) {
+        match self {
+            Self::Compact => (104.0, 64.0),
+            Self::Normal => (148.0, 90.0),
+            Self::Tall => (196.0, 120.0),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PianoRange {
+    Compact3Oct,
+    #[default]
+    Standard5Oct,
+    Full88,
+}
+
+impl PianoRange {
+    pub const ALL: [Self; 3] = [Self::Compact3Oct, Self::Standard5Oct, Self::Full88];
+    pub const LABELS: [&'static str; 3] = ["3 oct", "5 oct", "88"];
+
+    pub fn index(self) -> usize {
+        match self {
+            Self::Compact3Oct => 0,
+            Self::Standard5Oct => 1,
+            Self::Full88 => 2,
+        }
+    }
+
+    pub fn from_index(idx: usize) -> Option<Self> {
+        Self::ALL.get(idx).copied()
+    }
+
+    pub fn bounds(self) -> (u8, u8) {
+        match self {
+            Self::Compact3Oct => (48, 84), // C3..=C6
+            Self::Standard5Oct => (36, 96), // C2..=C7
+            Self::Full88 => (21, 108),      // A0..=C8
+        }
+    }
+}
 
 pub const BPM_MIN: u16 = 30;
 pub const BPM_MAX: u16 = 300;
@@ -251,12 +383,33 @@ pub struct StudioApp {
     pub timer: PracticeTimer,
     pub status_notice: Option<String>,
 
+    // MIDI, Piano Dock & Roland FP-30X
+    pub piano_open: bool,
+    pub piano_range: PianoRange,
+    pub piano_size: PianoSize,
+    pub midi_drawer_open: bool,
+    pub midi_connected: bool,
+    pub midi_inputs: Vec<MidiPortDescriptor>,
+    pub midi_outputs: Vec<MidiPortDescriptor>,
+    pub selected_input: Option<String>,
+    pub selected_output: Option<String>,
+    pub active_notes: BTreeMap<u8, (u8, u8)>, // midi -> (velocity, channel)
+    pub keyboard_mode: KeyboardMode,
+    pub split_point_midi: u8,
+    pub transport_kind: MidiTransportKind,
+    pub midi_notice: Option<String>,
+    transport_tracker: TimingLatticeTracker,
+
     // Native Rust core (in-process, zero IPC)
     audio: AudioEngine,
     tick_tx: SyncSender<NativeAudioTick>,
     tick_rx: Receiver<NativeAudioTick>,
     pending_pulses: VecDeque<PendingPulse>,
+    midi: MidiEngine,
+    midi_tx: SyncSender<NativeMidiMessage>,
+    midi_rx: Receiver<NativeMidiMessage>,
     db: Option<PracticeDb>,
+    db_rx: Option<Receiver<PracticeDb>>,
     active_user: String,
     headless_scene: bool,
 }
@@ -264,9 +417,21 @@ pub struct StudioApp {
 impl Default for StudioApp {
     fn default() -> Self {
         let (tick_tx, tick_rx) = sync_channel::<NativeAudioTick>(256);
-        let db = storage::default_data_dir()
-            .map(|dir| dir.join(storage::DB_FILENAME))
-            .and_then(|path| PracticeDb::open(&path).ok());
+        let (midi_tx, midi_rx) = sync_channel::<NativeMidiMessage>(512);
+        let (db_tx, db_rx) = sync_channel::<PracticeDb>(1);
+
+        // Open SQLite on a background thread so `init` stays non-blocking on the UI thread.
+        std::thread::Builder::new()
+            .name("metronomo-db-open".to_string())
+            .spawn(move || {
+                if let Some(dir) = storage::default_data_dir() {
+                    let path = dir.join(storage::DB_FILENAME);
+                    if let Ok(db) = PracticeDb::open(&path) {
+                        let _ = db_tx.try_send(db);
+                    }
+                }
+            })
+            .ok();
 
         Self {
             view: View::Practice,
@@ -288,11 +453,30 @@ impl Default for StudioApp {
             tap_times_ms: VecDeque::with_capacity(8),
             timer: PracticeTimer::default(),
             status_notice: None,
+            piano_open: false,
+            piano_range: PianoRange::Standard5Oct,
+            piano_size: PianoSize::Normal,
+            midi_drawer_open: false,
+            midi_connected: false,
+            midi_inputs: Vec::new(),
+            midi_outputs: Vec::new(),
+            selected_input: None,
+            selected_output: None,
+            active_notes: BTreeMap::new(),
+            keyboard_mode: KeyboardMode::Single,
+            split_point_midi: 54,
+            transport_kind: MidiTransportKind::Unknown,
+            midi_notice: None,
+            transport_tracker: TimingLatticeTracker::default(),
             audio: AudioEngine::default(),
             tick_tx,
             tick_rx,
             pending_pulses: VecDeque::with_capacity(32),
-            db,
+            midi: MidiEngine::default(),
+            midi_tx,
+            midi_rx,
+            db: None,
+            db_rx: Some(db_rx),
             active_user: "Invitado".to_string(),
             headless_scene: false,
         }
@@ -317,6 +501,203 @@ impl StudioApp {
         self.beat_flash_until_ms = f64::INFINITY;
         self.timer.running = true;
         self.timer.elapsed_secs = 4.0 * 60.0 + 18.0;
+    }
+
+    pub fn enter_piano_scene(&mut self) {
+        self.headless_scene = true;
+        self.piano_open = true;
+        self.keyboard_mode = KeyboardMode::Split;
+        self.split_point_midi = 54;
+        self.active_notes.insert(48, (88, 0));
+        self.active_notes.insert(60, (92, 0));
+        self.active_notes.insert(64, (86, 0));
+        self.active_notes.insert(67, (90, 0));
+    }
+
+    pub fn enter_midi_drawer_scene(&mut self) {
+        self.enter_piano_scene();
+        self.midi_drawer_open = true;
+        self.midi_connected = true;
+        self.transport_kind = MidiTransportKind::Usb;
+        self.midi_inputs = vec![MidiPortDescriptor {
+            id: "in:FP-30X".to_string(),
+            name: "FP-30X".to_string(),
+            manufacturer: "Roland".to_string(),
+            state: "connected".to_string(),
+        }];
+        self.midi_outputs = vec![MidiPortDescriptor {
+            id: "out:FP-30X".to_string(),
+            name: "FP-30X".to_string(),
+            manufacturer: "Roland".to_string(),
+            state: "connected".to_string(),
+        }];
+        self.selected_input = Some("in:FP-30X".to_string());
+        self.selected_output = Some("out:FP-30X".to_string());
+    }
+
+    pub fn refresh_midi_ports(&mut self) {
+        if self.headless_scene {
+            return;
+        }
+        match MidiEngine::list_ports() {
+            Ok(snapshot) => {
+                self.midi_inputs = snapshot.inputs;
+                self.midi_outputs = snapshot.outputs;
+                self.midi_notice = None;
+            }
+            Err(err) => {
+                self.midi_notice = Some(err);
+            }
+        }
+    }
+
+    fn pick_preferred_port(ports: &[MidiPortDescriptor]) -> Option<String> {
+        ports
+            .iter()
+            .find(|p| {
+                let lower = p.name.to_lowercase();
+                lower.contains("fp-30") || lower.contains("roland")
+            })
+            .or_else(|| ports.first())
+            .map(|p| p.id.clone())
+    }
+
+    pub fn toggle_midi_connection(&mut self, tx: &mut Tx) {
+        if self.midi_connected {
+            let _ = self.midi.disconnect();
+            self.midi_connected = false;
+            self.selected_input = None;
+            self.selected_output = None;
+            self.active_notes.clear();
+            self.transport_tracker.reset();
+            self.transport_kind = MidiTransportKind::Unknown;
+            self.midi_notice = None;
+            tx.cancel_wake(MIDI_WAKE_KEY);
+            return;
+        }
+
+        let midi_tx = self.midi_tx.clone();
+        match self.midi.connect(Arc::new(move |msg| {
+            let _ = midi_tx.try_send(msg);
+        })) {
+            Ok(snapshot) => {
+                self.midi_inputs = snapshot.inputs;
+                self.midi_outputs = snapshot.outputs;
+                self.midi_connected = true;
+                self.midi_notice = None;
+                self.transport_tracker.reset();
+                self.transport_kind = MidiTransportKind::Unknown;
+
+                if let Some(in_id) = Self::pick_preferred_port(&self.midi_inputs) {
+                    self.select_midi_input(Some(in_id), tx);
+                }
+                if let Some(out_id) = Self::pick_preferred_port(&self.midi_outputs) {
+                    self.select_midi_output(Some(out_id));
+                }
+                tx.wake_after_key(MIDI_WAKE_KEY, Duration::from_millis(8));
+            }
+            Err(err) => {
+                self.midi_connected = false;
+                self.midi_notice = Some(err);
+            }
+        }
+    }
+
+    pub fn select_midi_input(&mut self, id: Option<String>, tx: &mut Tx) {
+        match self.midi.select_input(id.clone()) {
+            Ok(()) => {
+                self.selected_input = id;
+                self.active_notes.clear();
+                self.transport_tracker.reset();
+                self.transport_kind = MidiTransportKind::Unknown;
+                if self.selected_input.is_some() {
+                    tx.wake_after_key(MIDI_WAKE_KEY, Duration::from_millis(8));
+                }
+            }
+            Err(err) => {
+                self.midi_notice = Some(err);
+            }
+        }
+    }
+
+    pub fn select_midi_output(&mut self, id: Option<String>) {
+        match self.midi.select_output(id.clone()) {
+            Ok(()) => {
+                self.selected_output = id;
+            }
+            Err(err) => {
+                self.midi_notice = Some(err);
+            }
+        }
+    }
+
+    pub fn set_keyboard_mode(&mut self, mode: KeyboardMode) {
+        self.keyboard_mode = mode;
+    }
+
+    pub fn nudge_split_point(&mut self, delta: i16) {
+        let next = (self.split_point_midi as i16 + delta).clamp(24, 96) as u8;
+        self.split_point_midi = next;
+    }
+
+    pub fn send_roland_handshake(&mut self) {
+        if !self.midi_connected || self.selected_output.is_none() {
+            self.midi_notice = Some("Conecta una salida MIDI primero".to_string());
+            return;
+        }
+        let ok = self.midi.send_frames(vec![build_app_connect_handshake()]);
+        self.midi_notice = Some(if ok {
+            "Handshake SysEx enviado al FP-30X".to_string()
+        } else {
+            "No se pudo enviar SysEx".to_string()
+        });
+    }
+
+    pub fn send_test_note_ping(&mut self) {
+        if !self.midi_connected || self.selected_output.is_none() {
+            self.midi_notice = Some("Conecta una salida MIDI primero".to_string());
+            return;
+        }
+        let ok = self.midi.send_note_ping(MidiNotePingOptions {
+            note: 60,
+            velocity: 84,
+            duration_ms: 280,
+            channel1_based: 1,
+        });
+        if !ok {
+            self.midi_notice = Some("No se pudo enviar nota C4".to_string());
+        }
+    }
+
+    fn handle_midi_message(&mut self, msg: NativeMidiMessage) -> bool {
+        let Some(&status) = msg.data.first() else {
+            return false;
+        };
+        let msg_type = status & 0xf0;
+        let channel = status & 0x0f;
+        match msg_type {
+            0x90 if msg.data.len() >= 3 => {
+                let note = msg.data[1];
+                let vel = msg.data[2];
+                if vel > 0 {
+                    self.active_notes.insert(note, (vel, channel));
+                    self.transport_kind = self.transport_tracker.record(msg.native_ms);
+                } else {
+                    self.active_notes.remove(&note);
+                }
+                true
+            }
+            0x80 if msg.data.len() >= 2 => {
+                let note = msg.data[1];
+                self.active_notes.remove(&note);
+                true
+            }
+            0xb0 if msg.data.len() >= 3 && (msg.data[1] == 120 || msg.data[1] == 123) => {
+                self.active_notes.clear();
+                true
+            }
+            _ => false,
+        }
     }
 
     fn effective_steps_per_bar(&self) -> u32 {
@@ -568,6 +949,24 @@ impl StudioApp {
         }
         let mut changed = false;
         let now_ms = clock::now_ms();
+
+        // Pick up background-opened SQLite handle when ready.
+        if let Some(rx) = &self.db_rx
+            && let Ok(db) = rx.try_recv()
+        {
+            self.db = Some(db);
+            self.db_rx = None;
+        }
+
+        // Drain incoming native MIDI events (zero IPC).
+        while let Ok(msg) = self.midi_rx.try_recv() {
+            changed |= self.handle_midi_message(msg);
+        }
+        if self.midi_connected && self.selected_input.is_some() {
+            tx.wake_after_key(MIDI_WAKE_KEY, Duration::from_millis(8));
+        } else {
+            tx.cancel_wake(MIDI_WAKE_KEY);
+        }
 
         // Drain audio ticks scheduled ahead by cpal and hold them until their audible instant.
         while let Ok(tick) = self.tick_rx.try_recv() {
