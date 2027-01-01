@@ -1,75 +1,35 @@
 #![forbid(unsafe_code)]
 
+mod practice;
+mod state;
+
 use anomaly_rune_ui::surface::SurfaceLevel;
 use anomaly_rune_ui::{
     Button, ButtonSize, ButtonTone, DensityProfile, Paint, Segmented, StatusPill, Tone,
 };
 use metronomo_core::clock;
 use rune::{App, AppSpec, Chrome, Cx, El, Key, KeyEvent, Tx, WindowOptions, col, el, row, text};
+use state::{StudioApp, View};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-enum View {
-    #[default]
-    Practice,
-    Score,
-    Repertoire,
-    Progress,
-}
-
-impl View {
-    const ALL: [View; 4] = [View::Practice, View::Score, View::Repertoire, View::Progress];
-    const LABELS: [&'static str; 4] = ["Práctica", "Partitura", "Repertorio", "Progreso"];
-
-    fn index(self) -> usize {
-        match self {
-            Self::Practice => 0,
-            Self::Score => 1,
-            Self::Repertoire => 2,
-            Self::Progress => 3,
-        }
-    }
-
-    fn from_index(idx: usize) -> Option<Self> {
-        Self::ALL.get(idx).copied()
-    }
-
-    fn from_digit(digit: char) -> Option<Self> {
-        match digit {
-            '1' => Some(Self::Practice),
-            '2' => Some(Self::Score),
-            '3' => Some(Self::Repertoire),
-            '4' => Some(Self::Progress),
-            _ => None,
-        }
-    }
-
-    fn label(self) -> &'static str {
-        Self::LABELS[self.index()]
-    }
-}
-
-struct StudioApp {
-    view: View,
-    /// `None` follows macOS system appearance; `Some(true)` = dark, `Some(false)` = light.
-    dark: Option<bool>,
-    bpm: u16,
-    playing: bool,
-}
-
-impl Default for StudioApp {
-    fn default() -> Self {
-        Self {
-            view: View::Practice,
-            dark: Some(true),
-            bpm: 120,
-            playing: false,
-        }
-    }
-}
-
-fn on_key(s: &mut StudioApp, ev: &KeyEvent, _tx: &mut Tx) -> bool {
+fn on_key(s: &mut StudioApp, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if matches!(&ev.key, Key::Text(t) if t == " ") && !ev.mods.cmd && !ev.mods.ctrl {
-        s.playing = !s.playing;
+        s.toggle_play(tx);
+        return true;
+    }
+    if ev.key == Key::Up {
+        s.nudge_bpm(if ev.mods.shift { 5 } else { 1 });
+        return true;
+    }
+    if ev.key == Key::Down {
+        s.nudge_bpm(if ev.mods.shift { -5 } else { -1 });
+        return true;
+    }
+    if matches!(&ev.key, Key::Text(t) if t.eq_ignore_ascii_case("t")) && !ev.mods.cmd && !ev.mods.ctrl {
+        s.tap_tempo();
+        return true;
+    }
+    if matches!(&ev.key, Key::Text(t) if t.eq_ignore_ascii_case("m")) && !ev.mods.cmd && !ev.mods.ctrl {
+        s.toggle_mute();
         return true;
     }
     if ev.is_command('d') && !ev.mods.shift && !ev.mods.alt {
@@ -87,6 +47,10 @@ fn on_key(s: &mut StudioApp, ev: &KeyEvent, _tx: &mut Tx) -> bool {
     false
 }
 
+fn poll(s: &mut StudioApp, now: f64, tx: &mut Tx) -> bool {
+    s.tick(now, tx)
+}
+
 fn view(s: &StudioApp, cx: &mut Cx<StudioApp>) -> El {
     cx.keyboard_focus_only();
     let p = Paint::from_cx(cx, s.dark, DensityProfile::Utility);
@@ -102,9 +66,10 @@ fn view(s: &StudioApp, cx: &mut Cx<StudioApp>) -> El {
         .build(p);
 
     let status_pill = if s.playing {
-        StatusPill::new("En vivo")
+        StatusPill::new(format!("{} BPM · {}", s.bpm, s.time_signature.label()))
             .tone(Tone::Success)
             .dot(true)
+            .tabular(true)
             .build(p)
     } else {
         StatusPill::new("Listo · MIDI")
@@ -148,58 +113,8 @@ fn view(s: &StudioApp, cx: &mut Cx<StudioApp>) -> El {
         .fill(rule_color)
         .a11y_hidden();
 
-    let mut bpm_style = p.tabular(p.display());
-    bpm_style.size = 96.0;
-    bpm_style.line_height = 104.0;
-    bpm_style.weight = 600.0;
-    bpm_style.tracking = -1.9;
-
     let body = match s.view {
-        View::Practice => col()
-            .key("practice-view")
-            .grow(1.0)
-            .w_full()
-            .center()
-            .gap(16.0)
-            .child(
-                text(format!("{}", s.bpm))
-                    .key("bpm-hero")
-                    .font(bpm_style)
-                    .color(p.text()),
-            )
-            .child(
-                text("BPM · 4/4")
-                    .key("bpm-meta")
-                    .font(p.meta())
-                    .color(p.muted()),
-            )
-            .child(
-                row()
-                    .key("bpm-controls")
-                    .gap(10.0)
-                    .center_y()
-                    .child(
-                        Button::new("−")
-                            .size(ButtonSize::Regular)
-                            .tone(ButtonTone::Neutral)
-                            .on_press(|s: &mut StudioApp| s.bpm = s.bpm.saturating_sub(1).max(30))
-                            .build(p),
-                    )
-                    .child(
-                        Button::new(if s.playing { "Detener" } else { "Iniciar" })
-                            .size(ButtonSize::Regular)
-                            .tone(ButtonTone::Primary)
-                            .on_press(|s: &mut StudioApp| s.playing = !s.playing)
-                            .build(p),
-                    )
-                    .child(
-                        Button::new("+")
-                            .size(ButtonSize::Regular)
-                            .tone(ButtonTone::Neutral)
-                            .on_press(|s: &mut StudioApp| s.bpm = s.bpm.saturating_add(1).min(300))
-                            .build(p),
-                    ),
-            ),
+        View::Practice => practice::view(s, p),
         other => col()
             .key("placeholder-view")
             .grow(1.0)
@@ -234,19 +149,20 @@ fn view(s: &StudioApp, cx: &mut Cx<StudioApp>) -> El {
 
 fn spec() -> AppSpec<StudioApp> {
     AppSpec {
-        min_size: Some((860.0, 560.0)),
+        min_size: Some((900.0, 620.0)),
         scenes: &[
             ("dark", |s| s.dark = Some(true)),
             ("light", |s| s.dark = Some(false)),
-            ("playing", |s| s.playing = true),
+            ("playing", |s| s.enter_playing_scene()),
             ("partitura", |s| s.view = View::Score),
             ("repertorio", |s| s.view = View::Repertoire),
             ("progreso", |s| s.view = View::Progress),
         ],
         fonts: rune_theme_opencode::FONTS,
         families: rune_theme_opencode::FAMILIES,
+        poll: Some(poll),
         on_key: Some(on_key),
-        ..AppSpec::new("Metrónomo Fito", (1080.0, 720.0), StudioApp::default, view)
+        ..AppSpec::new("Metrónomo Fito", (1080.0, 740.0), StudioApp::default, view)
     }
 }
 
@@ -258,7 +174,7 @@ fn app() -> App<StudioApp> {
                 traffic_lights: Some((22.0, 22.0)),
                 drag_regions: true,
             })
-            .window_options(WindowOptions::default().min_size((860.0, 560.0)).resizable(true)),
+            .window_options(WindowOptions::default().min_size((900.0, 620.0)).resizable(true)),
     )
 }
 
