@@ -1,6 +1,6 @@
 use anomaly_rune_ui::surface::{self, SurfaceLevel};
 use anomaly_rune_ui::{Button, ButtonSize, ButtonTone, Paint, Segmented, StatusPill, Tone};
-use rune::{El, Tx, col, el, row, text};
+use rune::{El, ScrollSpec, Tx, col, el, row, text};
 
 use crate::midi_transport::MidiTransportKind;
 use crate::piano::note_name;
@@ -463,17 +463,100 @@ pub fn view(s: &StudioApp, p: Paint) -> El {
         p.m.radii.md,
     );
 
+    let mut presets_list = col().key("rp-list").w_full().gap(3.0);
+    if s.sound_presets.is_empty() {
+        presets_list = presets_list.child(
+            text("Sin presets en DB")
+                .key("rp-empty")
+                .font(p.meta())
+                .color(p.faint()),
+        );
+    } else {
+        for (idx, preset) in s.sound_presets.iter().take(4).enumerate() {
+            let load_id = preset.id.clone();
+            let del_id = preset.id.clone();
+            let is_active = s.active_sound_preset_id.as_deref() == Some(preset.id.as_str());
+            presets_list = presets_list.child(
+                row()
+                    .key(format!("rp-row-{idx}"))
+                    .w_full()
+                    .center_y()
+                    .justify_between()
+                    .gap(4.0)
+                    .child(
+                        Button::new(preset.name.clone())
+                            .size(ButtonSize::Small)
+                            .tone(if is_active {
+                                ButtonTone::Neutral
+                            } else {
+                                ButtonTone::Ghost
+                            })
+                            .on_press(move |s: &mut StudioApp| s.apply_sound_preset(&load_id))
+                            .build(p),
+                    )
+                    .child(
+                        Button::new("×")
+                            .size(ButtonSize::Small)
+                            .tone(ButtonTone::GhostMuted)
+                            .on_press(move |s: &mut StudioApp| s.delete_sound_preset(&del_id))
+                            .build(p),
+                    ),
+            );
+        }
+    }
+
+    let presets_card = surface::apply(
+        col()
+            .key("roland-presets-card")
+            .w_full()
+            .padding(10.0)
+            .gap(6.0)
+            .child(
+                row()
+                    .key("rp-hdr-row")
+                    .w_full()
+                    .center_y()
+                    .justify_between()
+                    .child(section_header("rp-hdr", "PRESETS (DB)", p))
+                    .child(
+                        row()
+                            .key("rp-hdr-btns")
+                            .gap(2.0)
+                            .child(
+                                Button::new("+")
+                                    .size(ButtonSize::Small)
+                                    .tone(ButtonTone::Neutral)
+                                    .on_press(|s: &mut StudioApp| s.save_new_sound_preset())
+                                    .build(p),
+                            )
+                            .child(
+                                Button::new("Act.")
+                                    .size(ButtonSize::Small)
+                                    .tone(ButtonTone::Ghost)
+                                    .on_press(|s: &mut StudioApp| s.update_active_sound_preset())
+                                    .build(p),
+                            ),
+                    ),
+            )
+            .child(presets_list),
+        p,
+        SurfaceLevel::Card,
+        p.m.radii.md,
+    );
+
     let mut inner = col()
         .key("midi-drawer-body")
         .w(292.0)
         .h_full()
         .padding(12.0)
         .gap(8.0)
+        .scroll(ScrollSpec { stick_bottom: false })
         .fill(SurfaceLevel::Panel.fill(p))
         .child(header)
         .child(connection_actions)
         .child(ports_card)
         .child(tones_card)
+        .child(presets_card)
         .child(mode_card)
         .child(piano_card)
         .child(fp_metro_card);

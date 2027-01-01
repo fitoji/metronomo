@@ -1,13 +1,32 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { getUserSettings, setUserSetting } from '@/lib/practiceDb';
 import {
   FP30X_TUNING_PRESETS,
   readStoredSoundPresets,
   ROLAND_FP30X_DEFAULT_OUTPUT_CHANNEL,
   ROLAND_FP30X_TONES,
+  SOUND_PRESETS_STORAGE_KEY,
   writeStoredSoundPresets,
   type RolandSoundPreset,
   type RolandSoundPresetLayer,
 } from '@/lib/rolandFp30x';
+
+function isValidSoundPreset(item: unknown): item is RolandSoundPreset {
+  if (typeof item !== 'object' || item === null) return false;
+  const r = item as Record<string, unknown>;
+  const validToneIds = new Set(ROLAND_FP30X_TONES.map((t) => t.id));
+  return (
+    typeof r.id === 'string' &&
+    typeof r.name === 'string' &&
+    r.name.trim().length > 0 &&
+    typeof r.toneId === 'string' &&
+    validToneIds.has(r.toneId) &&
+    typeof r.ccValues === 'object' &&
+    r.ccValues !== null &&
+    typeof r.tuningHz === 'number' &&
+    typeof r.transposeSemitones === 'number'
+  );
+}
 
 const MIDI_OUTPUT_CHANNEL_STORAGE_KEY = 'metronomo:midi-output-channel:v1';
 
@@ -51,6 +70,45 @@ export function useMidiSoundPresets(midi: MidiSendApi) {
   );
   const [activeSoundPresetId, setActiveSoundPresetId] = useState<string | null>(null);
 
+  // Sync sound presets with SQLite `user_settings` (single source of truth across Web, Tauri & Rune).
+  useEffect(() => {
+    let cancelled = false;
+    void getUserSettings()
+      .then((settings) => {
+        if (cancelled) return;
+        const raw = settings[SOUND_PRESETS_STORAGE_KEY];
+        if (Array.isArray(raw)) {
+          const fromDb = raw.filter(isValidSoundPreset);
+          setSoundPresets(fromDb);
+          writeStoredSoundPresets(fromDb);
+          return;
+        }
+        if (typeof raw === 'string') {
+          try {
+            const parsed = JSON.parse(raw) as unknown;
+            if (Array.isArray(parsed)) {
+              const fromDb = parsed.filter(isValidSoundPreset);
+              setSoundPresets(fromDb);
+              writeStoredSoundPresets(fromDb);
+              return;
+            }
+          } catch {
+            // Fall through to migration.
+          }
+        }
+        const local = readStoredSoundPresets();
+        if (local.length > 0) {
+          void setUserSetting(SOUND_PRESETS_STORAGE_KEY, local).catch(() => {});
+        }
+      })
+      .catch(() => {
+        // Ignore DB errors in environments without SQLite initialized.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const handleChangeMidiOutputChannel = useCallback((nextChannel: number) => {
     const clamped = Math.max(1, Math.min(16, Math.round(nextChannel)));
     setMidiOutputChannel(clamped);
@@ -82,6 +140,7 @@ export function useMidiSoundPresets(midi: MidiSendApi) {
       setSoundPresets((prev) => {
         const updated = [next, ...prev];
         writeStoredSoundPresets(updated);
+        void setUserSetting(SOUND_PRESETS_STORAGE_KEY, updated).catch(() => {});
         return updated;
       });
       setActiveSoundPresetId(next.id);
@@ -144,6 +203,7 @@ export function useMidiSoundPresets(midi: MidiSendApi) {
     setSoundPresets((prev) => {
       const updated = prev.filter((p) => p.id !== id);
       writeStoredSoundPresets(updated);
+      void setUserSetting(SOUND_PRESETS_STORAGE_KEY, updated).catch(() => {});
       return updated;
     });
     setActiveSoundPresetId((prev) => (prev === id ? null : prev));

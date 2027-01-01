@@ -246,6 +246,7 @@ mod tests {
     #[test]
     fn builds_bank_select_and_program_change() {
         let gm_tone = crate::roland_tones::RolandTone {
+            id: "gm-test",
             name: "GM Piano",
             category_idx: 8,
             tone_idx: 0,

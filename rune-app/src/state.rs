@@ -17,6 +17,35 @@ use rune::{Tx, WakeKey};
 use serde::{Deserialize, Serialize};
 
 pub const DAILY_GOAL_OPTIONS: [u32; 4] = [30, 60, 90, 120];
+pub const SOUND_PRESETS_DB_KEY: &str = "metronomo:midi-sound-presets:v1";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SoundPresetLayer {
+    pub keyboard_mode: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub split_point: Option<u8>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SoundPreset {
+    pub id: String,
+    pub name: String,
+    pub tone_id: String,
+    #[serde(default)]
+    pub cc_values: BTreeMap<String, u8>,
+    #[serde(default = "default_tuning_hz")]
+    pub tuning_hz: f64,
+    #[serde(default)]
+    pub transpose_semitones: i8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer: Option<SoundPresetLayer>,
+}
+
+fn default_tuning_hz() -> f64 {
+    440.0
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RepertoireItem {
@@ -420,6 +449,8 @@ pub struct StudioApp {
     pub active_tone_idx: usize,
     pub tone_category_idx: usize,
     pub tone_browser_open: bool,
+    pub sound_presets: Vec<SoundPreset>,
+    pub active_sound_preset_id: Option<String>,
     piano_next_beat_ms: f64,
     piano_beat_cursor: u32,
 
@@ -591,6 +622,8 @@ impl Default for StudioApp {
             active_tone_idx: 0,
             tone_category_idx: 0,
             tone_browser_open: false,
+            sound_presets: Vec::new(),
+            active_sound_preset_id: None,
             piano_next_beat_ms: 0.0,
             piano_beat_cursor: 0,
             rhythm: initial_rhythm,
@@ -725,6 +758,141 @@ impl StudioApp {
         if let Ok(sessions) = db.list_midi_sessions(&self.active_user, 20) {
             self.midi_sessions = sessions;
         }
+        // Load sound presets from SQLite `user_settings` (shared with Web & Tauri).
+        let mut loaded_from_db: Option<Vec<SoundPreset>> = None;
+        if let Ok(settings) = db.get_user_settings(&self.active_user)
+            && let Some(val) = settings.get(SOUND_PRESETS_DB_KEY)
+        {
+            if let Ok(list) = serde_json::from_value::<Vec<SoundPreset>>(val.clone()) {
+                loaded_from_db = Some(list);
+            } else if let Some(raw_str) = val.as_str()
+                && let Ok(list) = serde_json::from_str::<Vec<SoundPreset>>(raw_str)
+            {
+                loaded_from_db = Some(list);
+            }
+        }
+        if let Some(list) = loaded_from_db {
+            self.sound_presets = list;
+        } else if let Some(dir) = &self.data_dir
+            && let Ok(file_map) = storage::read_settings_file(dir)
+            && let Some(raw) = file_map.get(SOUND_PRESETS_DB_KEY)
+            && let Ok(list) = serde_json::from_str::<Vec<SoundPreset>>(raw)
+            && !list.is_empty()
+        {
+            // One-time migration from settings.json into SQLite `user_settings`.
+            self.sound_presets = list.clone();
+            if let Ok(val) = serde_json::to_value(&list) {
+                let _ = db.set_user_setting(&self.active_user, SOUND_PRESETS_DB_KEY, val);
+            }
+        }
+    }
+
+    fn persist_sound_presets_to_db(&mut self) {
+        if let Some(db) = self.db.as_ref()
+            && let Ok(val) = serde_json::to_value(&self.sound_presets)
+        {
+            let _ = db.set_user_setting(&self.active_user, SOUND_PRESETS_DB_KEY, val);
+        }
+        if let Some(dir) = self.data_dir.clone() {
+            let mut map = storage::read_settings_file(&dir).unwrap_or_default();
+            if let Ok(json) = serde_json::to_string(&self.sound_presets) {
+                map.insert(SOUND_PRESETS_DB_KEY.to_string(), json);
+                let _ = storage::write_settings_file(&dir, &map);
+            }
+        }
+    }
+
+    pub fn save_new_sound_preset(&mut self) {
+        let tone = crate::roland_tones::ALL_TONES
+            .get(self.active_tone_idx)
+            .copied();
+        let (tone_id, tone_name) = match tone {
+            Some(t) => (t.id.to_string(), t.name.to_string()),
+            None => ("fp30x-concert-piano".to_string(), "Concert Piano".to_string()),
+        };
+        let preset = SoundPreset {
+            id: format!("midi-preset-{}", now_epoch_ms()),
+            name: format!("{tone_name} ({})", KeyboardMode::LABELS[self.keyboard_mode.index()]),
+            tone_id,
+            cc_values: BTreeMap::new(),
+            tuning_hz: 440.0,
+            transpose_semitones: 0,
+            layer: Some(SoundPresetLayer {
+                keyboard_mode: self.keyboard_mode.index() as u8,
+                split_point: if self.keyboard_mode == KeyboardMode::Split {
+                    Some(self.split_point_midi)
+                } else {
+                    None
+                },
+            }),
+        };
+        let id = preset.id.clone();
+        self.sound_presets.insert(0, preset);
+        self.active_sound_preset_id = Some(id);
+        self.persist_sound_presets_to_db();
+        self.midi_notice = Some("Preset guardado en SQLite".to_string());
+    }
+
+    pub fn update_active_sound_preset(&mut self) {
+        let Some(active_id) = self.active_sound_preset_id.clone() else {
+            self.save_new_sound_preset();
+            return;
+        };
+        let tone = crate::roland_tones::ALL_TONES
+            .get(self.active_tone_idx)
+            .copied();
+        if let Some(p) = self.sound_presets.iter_mut().find(|p| p.id == active_id) {
+            if let Some(t) = tone {
+                p.tone_id = t.id.to_string();
+                p.name = format!("{} ({})", t.name, KeyboardMode::LABELS[self.keyboard_mode.index()]);
+            }
+            p.layer = Some(SoundPresetLayer {
+                keyboard_mode: self.keyboard_mode.index() as u8,
+                split_point: if self.keyboard_mode == KeyboardMode::Split {
+                    Some(self.split_point_midi)
+                } else {
+                    None
+                },
+            });
+            self.persist_sound_presets_to_db();
+            self.midi_notice = Some("Preset actualizado en SQLite".to_string());
+        }
+    }
+
+    pub fn apply_sound_preset(&mut self, id: &str) {
+        let Some(preset) = self.sound_presets.iter().find(|p| p.id == id).cloned() else {
+            return;
+        };
+        if let Some((idx, _)) = crate::roland_tones::ALL_TONES
+            .iter()
+            .enumerate()
+            .find(|(_, t)| t.id == preset.tone_id)
+        {
+            self.select_roland_tone(idx);
+        }
+        if let Some(layer) = preset.layer {
+            if let Some(mode) = KeyboardMode::from_index(layer.keyboard_mode as usize) {
+                self.set_keyboard_mode(mode);
+            }
+            if let Some(sp) = layer.split_point {
+                self.split_point_midi = sp.clamp(21, 108);
+                if self.midi_connected && !self.headless_scene {
+                    let _ = self
+                        .midi
+                        .send_frames(vec![roland::build_split_point_set(self.split_point_midi)]);
+                }
+            }
+        }
+        self.active_sound_preset_id = Some(preset.id);
+        self.midi_notice = Some(format!("Preset: {}", preset.name));
+    }
+
+    pub fn delete_sound_preset(&mut self, id: &str) {
+        self.sound_presets.retain(|p| p.id != id);
+        if self.active_sound_preset_id.as_deref() == Some(id) {
+            self.active_sound_preset_id = None;
+        }
+        self.persist_sound_presets_to_db();
     }
 
     pub fn nudge_volume(&mut self, delta: f32) {
