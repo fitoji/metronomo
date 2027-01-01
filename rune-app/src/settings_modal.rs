@@ -141,11 +141,35 @@ pub fn view(s: &StudioApp, p: Paint) -> El {
                 ),
         );
 
+    let auto_midi_row = row()
+        .key("set-auto-midi-row")
+        .w_full()
+        .center_y()
+        .justify_between()
+        .child(
+            text("Auto-conectar MIDI al abrir")
+                .key("set-auto-midi-lbl")
+                .font(p.row_title())
+                .color(p.text()),
+        )
+        .child(
+            Button::new(if s.auto_connect_midi { "Activado" } else { "Desactivado" })
+                .size(ButtonSize::Small)
+                .tone(if s.auto_connect_midi {
+                    ButtonTone::Primary
+                } else {
+                    ButtonTone::Neutral
+                })
+                .on_press(|s: &mut StudioApp| s.toggle_auto_connect_midi())
+                .build(p),
+        );
+
     let data_dir_str = s
-        .data_dir
+        .active_db_path
         .as_ref()
+        .or(s.data_dir.as_ref())
         .map(|d| d.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "~/Documents/MetronomoFito".to_string());
+        .unwrap_or_else(|| "~/Documents/MetronomoFito/metronomo-practice.db".to_string());
 
     let header = row()
         .key("set-head")
@@ -193,7 +217,8 @@ pub fn view(s: &StudioApp, p: Paint) -> El {
                 .child(section_label("set-aud-lbl", "AUDIO", p))
                 .child(sound_switch)
                 .child(vol_row)
-                .child(cal_row),
+                .child(cal_row)
+                .child(auto_midi_row),
         )
         .child(
             col()
@@ -215,6 +240,13 @@ pub fn view(s: &StudioApp, p: Paint) -> El {
                                 .size(ButtonSize::Small)
                                 .tone(ButtonTone::Neutral)
                                 .on_press(|s: &mut StudioApp| s.open_data_folder())
+                                .build(p),
+                        )
+                        .child(
+                            Button::new("Abrir .db…")
+                                .size(ButtonSize::Small)
+                                .tone(ButtonTone::Ghost)
+                                .on_press(|s: &mut StudioApp| s.open_custom_db())
                                 .build(p),
                         )
                         .child(

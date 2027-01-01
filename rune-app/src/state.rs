@@ -441,6 +441,9 @@ pub struct StudioApp {
     pub shortcuts_open: bool,
     pub palette: PaletteState,
     pub data_dir: Option<PathBuf>,
+    pub active_db_path: Option<PathBuf>,
+    pub auto_connect_midi: bool,
+    auto_connect_attempted: bool,
 
     // Score / Grand Staff (Phase 5)
     pub score_accidental_pref: AccidentalPref,
@@ -469,24 +472,30 @@ impl Default for StudioApp {
         let (midi_tx, midi_rx) = sync_channel::<NativeMidiMessage>(512);
         let (db_tx, db_rx) = sync_channel::<PracticeDb>(1);
 
-        // Open SQLite on a background thread so `init` stays non-blocking on the UI thread.
-        std::thread::Builder::new()
-            .name("metronomo-db-open".to_string())
-            .spawn(move || {
-                if let Some(dir) = storage::default_data_dir() {
-                    let path = dir.join(storage::DB_FILENAME);
-                    if let Ok(db) = PracticeDb::open(&path) {
-                        let _ = db_tx.try_send(db);
-                    }
-                }
-            })
-            .ok();
-
         let data_dir = storage::default_data_dir();
         let initial_settings = data_dir
             .as_deref()
             .and_then(|d| storage::read_settings_file(d).ok())
             .unwrap_or_default();
+        let active_db_path: Option<PathBuf> = initial_settings
+            .get("rune_db_path")
+            .filter(|s| !s.trim().is_empty())
+            .map(PathBuf::from)
+            .filter(|p| p.exists())
+            .or_else(|| data_dir.as_ref().map(|d| d.join(storage::DB_FILENAME)));
+
+        // Open SQLite on a background thread so `init` stays non-blocking on the UI thread.
+        let thread_db_path = active_db_path.clone();
+        std::thread::Builder::new()
+            .name("metronomo-db-open".to_string())
+            .spawn(move || {
+                if let Some(path) = thread_db_path
+                    && let Ok(db) = PracticeDb::open(&path)
+                {
+                    let _ = db_tx.try_send(db);
+                }
+            })
+            .ok();
         let initial_repertoire: Vec<RepertoireItem> = initial_settings
             .get("rune_repertoire")
             .and_then(|raw| serde_json::from_str(raw).ok())
@@ -529,6 +538,10 @@ impl Default for StudioApp {
             .and_then(|v| v.parse().ok())
             .map(|v: f64| v.clamp(-150.0, 150.0))
             .unwrap_or(0.0);
+        let initial_auto_midi: bool = initial_settings
+            .get("rune_auto_connect_midi")
+            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+            .unwrap_or(false);
         let mut initial_rhythm = RhythmEvaluator::default();
         initial_rhythm.calibration_offset_ms = initial_cal_ms;
 
@@ -595,6 +608,9 @@ impl Default for StudioApp {
             shortcuts_open: false,
             palette: PaletteState::default(),
             data_dir,
+            active_db_path,
+            auto_connect_midi: initial_auto_midi,
+            auto_connect_attempted: false,
             score_accidental_pref: AccidentalPref::Sharps,
             score_clef_mode: ClefMode::Grand,
             score_hand_split: HandSplitMode::C4,
@@ -764,10 +780,50 @@ impl StudioApp {
             "rune_daily_goal_minutes".to_string(),
             self.daily_goal_minutes.to_string(),
         );
+        map.insert(
+            "rune_auto_connect_midi".to_string(),
+            if self.auto_connect_midi { "1" } else { "0" }.to_string(),
+        );
+        if let Some(db_path) = &self.active_db_path {
+            map.insert(
+                "rune_db_path".to_string(),
+                db_path.to_string_lossy().into_owned(),
+            );
+        }
         if let Ok(json) = serde_json::to_string(&self.repertoire) {
             map.insert("rune_repertoire".to_string(), json);
         }
         let _ = storage::write_settings_file(&dir, &map);
+    }
+
+    pub fn toggle_auto_connect_midi(&mut self) {
+        self.auto_connect_midi = !self.auto_connect_midi;
+        self.save_settings_file();
+    }
+
+    pub fn open_custom_db(&mut self) {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("SQLite", &["db", "sqlite", "sqlite3"])
+            .pick_file()
+        else {
+            return;
+        };
+        match PracticeDb::open(&path) {
+            Ok(db) => {
+                self.db = Some(db);
+                self.active_db_path = Some(path.clone());
+                self.save_settings_file();
+                self.reload_progress_from_db();
+                let name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "DB".to_string());
+                self.settings_notice = Some(format!("DB activa: {name}"));
+            }
+            Err(err) => {
+                self.settings_notice = Some(format!("Error abriendo DB: {err}"));
+            }
+        }
     }
 
     pub fn open_data_folder(&mut self) {
@@ -1766,6 +1822,17 @@ impl StudioApp {
             self.db_rx = None;
             self.reload_progress_from_db();
             changed = true;
+        }
+
+        // Optional MIDI auto-connect once on startup when enabled in Settings.
+        if self.auto_connect_midi && !self.auto_connect_attempted && !self.midi_connected {
+            self.auto_connect_attempted = true;
+            if let Ok(snapshot) = MidiEngine::list_ports()
+                && !snapshot.inputs.is_empty()
+            {
+                self.toggle_midi_connection(tx);
+                changed = true;
+            }
         }
 
         // Drain incoming native MIDI events (zero IPC).
